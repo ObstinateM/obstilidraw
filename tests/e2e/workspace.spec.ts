@@ -1,0 +1,104 @@
+import { expect, test } from "@playwright/test"
+import { as, box, call, drawing, text } from "./support.ts"
+
+const frame = (id: string, x: number, name: string) => box(x, 0, { id, type: "frame", name, width: 800, height: 450, backgroundColor: "transparent" })
+
+test("a drawing from the first click to the trash and back", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const c = await call(alice, "POST", "/collections", { name: "Aller-retour", teamAccess: null })
+  await alice.goto(`/c/${c.id}`)
+  await alice.getByRole("button", { name: "Nouveau dessin" }).first().click()
+  await alice.waitForURL(/\/d\//)
+  await expect(alice.locator("canvas").first()).toBeVisible()
+
+  await alice.goto(`/c/${c.id}`)
+  await expect(alice.getByRole("heading", { name: "Aller-retour", level: 1 })).toBeVisible()
+  await alice.getByRole("button", { name: "Actions sur « Sans titre »" }).click()
+  await alice.getByRole("menuitem", { name: "Renommer" }).click()
+  await alice.getByRole("dialog").getByRole("textbox").fill("Vitrine de Noël")
+  await alice.keyboard.press("Enter")
+  await expect(alice.getByRole("link", { name: /Vitrine de Noël/ })).toBeVisible()
+
+  await alice.getByRole("button", { name: "Actions sur « Vitrine de Noël »" }).click()
+  await alice.getByRole("menuitem", { name: /corbeille/i }).click()
+  await expect(alice.getByRole("link", { name: /Vitrine de Noël/ })).toHaveCount(0)
+  await alice.goto("/corbeille")
+  await alice.getByRole("row").filter({ hasText: "Vitrine de Noël" }).getByRole("button", { name: "Restaurer" }).click()
+  await alice.goto(`/c/${c.id}`)
+  await expect(alice.getByRole("link", { name: /Vitrine de Noël/ })).toBeVisible()
+})
+
+test("search finds words inside drawings, whatever the accents", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Affiche", [box(0, 0), text(0, 150, "Soirée kamishibaï")])
+  await alice.goto("/")
+  await alice.getByRole("searchbox").or(alice.getByPlaceholder("Rechercher")).first().fill("kamishibai")
+  await alice.keyboard.press("Enter")
+  const hit = alice.getByRole("link", { name: /Affiche/ })
+  await expect(hit).toBeVisible()
+  await hit.click()
+  await alice.waitForURL(new RegExp(id))
+})
+
+test("files come in and the whole workspace goes out", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const c = await call(alice, "POST", "/collections", { name: "Entrées", teamAccess: null })
+  await alice.goto(`/c/${c.id}`)
+  const scene = JSON.stringify({ type: "excalidraw", version: 2, source: "test", elements: [box(0, 0)], appState: {}, files: {} })
+  const chooser = alice.waitForEvent("filechooser")
+  await alice.getByRole("button", { name: "Importer" }).click()
+  await (await chooser).setFiles([{ name: "Plan du hall.excalidraw", mimeType: "application/json", buffer: Buffer.from(scene) }])
+  await expect(alice.getByRole("link", { name: /Plan du hall/ })).toBeVisible()
+
+  await alice.goto("/reglages")
+  const download = alice.waitForEvent("download")
+  await alice.getByRole("link", { name: "Télécharger l'archive" }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/)
+})
+
+test("a presentation: slides, live, a guest who raises a hand", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Exposé", [frame("f1", 0, "Accueil"), text(60, 60, "Bienvenue"), frame("f2", 900, "Suite"), box(1000, 100)])
+  const { token } = await call(alice, "PUT", `/drawings/${id}/link`, { access: "read", guestComments: true, expiresAt: null })
+  await alice.goto(`/d/${id}/presenter`)
+  await expect(alice.getByText("Accueil")).toBeVisible()
+  await alice.goto(`/d/${id}/direct`)
+  await expect(alice.getByText(/1 (sur|\/) 2/).first()).toBeVisible()
+
+  const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage()
+  await guest.goto(`/l/${token}/suivre`)
+  await guest.getByRole("textbox", { name: "Votre nom" }).fill("Nadia")
+  await guest.getByRole("button", { name: "Continuer" }).click()
+  await expect(guest.getByText(/1 (sur|\/) 2/).first()).toBeVisible()
+  await alice.keyboard.press("ArrowRight")
+  await expect(guest.getByText(/2 (sur|\/) 2/).first()).toBeVisible()
+  await guest.getByRole("button", { name: "Demander la parole" }).click()
+  await expect(alice.getByText(/Nadia/).first()).toBeVisible()
+})
+
+test("the workspace opens without a network", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Hors ligne", [box(0, 0)])
+  await alice.goto("/")
+  await alice.evaluate(() => navigator.serviceWorker.ready)
+  await alice.goto(`/d/${id}`)
+  await expect(alice.locator("canvas").first()).toBeVisible()
+  await alice.goto("/")
+  await expect(alice.getByRole("link", { name: /Hors ligne/ })).toBeVisible()
+  await alice.waitForTimeout(1500)
+
+  await alice.context().setOffline(true)
+  await alice.reload()
+  await alice.getByRole("link", { name: /Hors ligne/ }).click()
+  await expect(alice.locator("canvas").first()).toBeVisible()
+  await alice.keyboard.press("r")
+  const canvas = (await alice.locator("canvas.interactive").boundingBox())!
+  await alice.mouse.move(canvas.x + 300, canvas.y + 600)
+  await alice.mouse.down()
+  await alice.mouse.move(canvas.x + 420, canvas.y + 700, { steps: 5 })
+  await alice.mouse.up()
+  await alice.waitForTimeout(500)
+
+  await alice.context().setOffline(false)
+  await expect.poll(async () => (await call(alice, "GET", `/drawings/${id}`)).elements.length, { timeout: 20_000 }).toBe(2)
+})

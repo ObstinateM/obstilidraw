@@ -1,0 +1,99 @@
+/* A slide: a 16:9 box, and the picture as large as its own proportions allow */
+.slide { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; container-type: size; }
+.slide-art { position: absolute; inset: 0; pointer-events: none; }
+.slide-art svg, .slide-over { position: absolute; inset: 0; margin: auto; width: min(100cqw, 100cqh * var(--ratio)); height: min(100cqh, 100cqw / var(--ratio)); }
+.slide-art svg { overflow: hidden; }
+.slide-over { overflow: hidden; pointer-events: none; }
+.slide-over.pointing { pointer-events: auto; cursor: none; touch-action: none; }
+.laser { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #f03e3e; box-shadow: 0 0 0 4px rgba(240, 62, 62, .3), 0 0 16px 4px rgba(240, 62, 62, .5); transition: left 60ms linear, top 60ms linear; }
+.pointing .laser { transition: none; }
+
+/* Getting ready */
+.prepare { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.prepare > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.prepare > header h1 { margin-right: auto; font-size: 18px; min-width: 0; }
+.prepare-body { flex: 1; min-height: 0; display: flex; }
+.prepare aside { flex: 0 0 221px; overflow-y: auto; padding: 18px; border-right: 1px solid var(--line); }
+.prepare aside > p:first-child { margin-bottom: 14px; }
+.prepare main { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; padding: 32px 40px; background: var(--mid); }
+/* On a wide window the notes stay in sight. */
+.prepare-slide { flex: none; width: 100%; max-width: max(420px, (100dvh - 279px) * 16 / 9); margin: 0 auto; border-radius: var(--radius); overflow: hidden; }
+.prepare-tools { display: flex; flex-wrap: wrap; gap: 20px; }
+.prepare-notes { flex: 2 1 340px; }
+.prepare-notes label { display: block; margin-bottom: 6px; font-weight: 700; }
+.prepare-notes textarea { display: block; height: 96px; padding: 12px; font-size: 16px; resize: none; }
+.prepare-options { flex: 1 1 240px; min-width: 0; }
+.prepare-link { display: flex; align-items: center; gap: 4px; margin: -4px 0 4px; }
+.prepare-link .clip { flex: 1; }
+
+.slides { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.slides li { display: flex; gap: 10px; align-items: flex-start; }
+.slides li[draggable="true"] { cursor: grab; }
+.slides li.dragged { opacity: .4; }
+.slides-number { width: 18px; font-weight: 700; color: var(--muted); }
+.slides button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 14px; font-weight: 600; cursor: inherit; overflow-wrap: anywhere; }
+.slides button:not(li[draggable="true"] button) { cursor: pointer; }
+.slides-thumb { display: block; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.slides button[aria-current="true"] .slides-thumb { border: 3px solid var(--primary); }
+
+/* Live, always dark like a room with the lights down */
+.live { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
+.live > .empty { margin: auto; }
+.live > .empty .row { justify-content: center; }
+.speaker { flex: 1; display: flex; flex-direction: column; }
+.speaker > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.speaker > header h1 { margin-right: auto; min-width: 0; font-size: 18px; }
+.live-timer { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.speaker > main { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 28px; padding: 28px 24px; }
+.speaker h2 { margin-bottom: 8px; font-size: 16px; }
+.speaker-slide { flex: 2.2 1 560px; min-width: 0; }
+.speaker-slide > .slide { max-width: max(320px, (100dvh - 180px) * 16 / 9); margin: 0 auto; border-radius: var(--radius); }
+.speaker-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; }
+.speaker-nav strong { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.speaker-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.speaker-next { max-width: 300px; border-radius: var(--radius); overflow: hidden; }
+.speaker-notes { font-size: 21px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.speaker-people { display: flex; align-items: center; gap: 12px; }
+.speaker-hand { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--danger); font-weight: 600; }
+
+.follow { position: relative; height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.follow > header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; }
+.follow > header h1 { flex: 1; min-width: 0; font-size: 17px; }
+.follow > header h1 span { display: block; }
+.follow > header .follow-title { font-size: 15px; font-weight: 400; line-height: 1.45; color: var(--muted); }
+.follow > main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.stage { width: 100%; }
+.follow-caption { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 8px; }
+.follow-caption p { min-width: 0; text-align: center; font-size: 18px; font-weight: 600; }
+.follow > footer { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.follow form { display: flex; flex-direction: column; gap: 10px; }
+.follow form label { font-size: 14px; font-weight: 600; }
+.follow form textarea { display: block; margin-top: 6px; font-size: 16px; font-weight: 400; resize: none; }
+.follow form .btn { flex: 1; }
+
+@media (min-width: 801px), (orientation: landscape) {
+  /* The slide takes the window, everything else fits in one thin bar. */
+  .follow { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto minmax(0, 1fr); }
+  .follow > main { display: contents; }
+  .stage { grid-area: 1 / 1 / 2 / 4; container-type: size; display: grid; place-items: center; }
+  .stage .slide { width: min(100cqw, 100cqh * 16 / 9); }
+  .follow > header { grid-area: 2 / 1; padding: 8px 16px; }
+  .follow > header h1 { flex: 0 1 auto; font-size: 15px; }
+  .follow > header .follow-title { font-size: 14px; }
+  .follow-caption { grid-area: 2 / 2; }
+  .follow-caption p { font-size: 16px; }
+  .follow > footer { grid-area: 2 / 3; flex-direction: row; justify-content: flex-end; align-items: center; padding: 8px 16px; }
+  .follow > footer .btn.big { min-height: 36px; font-size: 14px; }
+  .follow > main > .btn, .follow-wait { grid-area: 1 / 1 / 2 / 4; align-self: end; justify-self: center; margin-bottom: 14px; z-index: 1; }
+  .follow form { position: absolute; right: 16px; bottom: 60px; z-index: 2; width: min(380px, 100vw - 32px); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow); }
+}
+@media (max-width: 800px) {
+  .prepare { height: auto; min-height: 100dvh; }
+  .prepare-body { flex-direction: column-reverse; justify-content: flex-end; }
+  .prepare aside { flex: none; border-right: 0; }
+  .prepare main { flex: none; overflow: visible; padding: 16px; }
+  .slides { flex-direction: row; overflow-x: auto; padding-bottom: 8px; }
+  .slides li { flex: 0 0 170px; }
+  .speaker > header { padding: 10px 16px; }
+  .speaker > main { padding: 16px; }
+}

@@ -1,0 +1,167 @@
+import { type ComponentProps, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react"
+import type { Access, Role } from "../../shared/Domain.ts"
+import { raw } from "../api.ts"
+import { Icon, type IconName } from "../icons.tsx"
+import { type LocalDrawing, localDrawings, onLocalChange } from "../offline.ts"
+import { Button, copyText, Empty, Field, Select, useSay } from "../ui.tsx"
+
+export const ROLES: Record<Role, string> = { admin: "Admin", edit: "Édition", read: "Lecture" }
+export const RIGHTS: Record<Access, string> = { read: "Lecture", comment: "Lecture", edit: "Édition", manage: "Gestion" }
+
+const narrow = window.matchMedia("(max-width: 800px)")
+const watchNarrow = (f: () => void) => {
+  narrow.addEventListener("change", f)
+  return () => narrow.removeEventListener("change", f)
+}
+export const useSmall = () => useSyncExternalStore(watchNarrow, () => narrow.matches)
+
+export const useTitle = (title: string) =>
+  useEffect(() => {
+    document.title = `${title} - Obstilidraw`
+    return () => {
+      document.title = "Obstilidraw"
+    }
+  }, [title])
+
+/** Drawings kept on this device, up to date with every local change. */
+export const useLocalDrawings = (): ReadonlyArray<LocalDrawing> => {
+  const [all, setAll] = useState<ReadonlyArray<LocalDrawing>>([])
+  useEffect(() => {
+    let mounted = true
+    const load = () => void localDrawings().then((found) => mounted && setAll(found))
+    load()
+    const stop = onLocalChange(load)
+    return () => {
+      mounted = false
+      stop()
+    }
+  }, [])
+  return all
+}
+export const isWaiting = (local: LocalDrawing) => local.isNew || local.pending.length > 0
+
+/** A list to choose from, laid out like `Field`. */
+export const SelectField = ({ hint, ...select }: ComponentProps<typeof Select> & { readonly hint?: string }) => {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>{select.label}</label>
+      <Select id={id} {...select} className="select full tall" />
+      {hint !== undefined && <small>{hint}</small>}
+    </div>
+  )
+}
+
+/** `echo`: the mobile bar already shows this title, so the page does not repeat it there. */
+export const PageHead = ({ title, children, actions, echo = false }: {
+  readonly title: string
+  readonly children?: ReactNode
+  readonly actions?: ReactNode
+  readonly echo?: boolean
+}) => {
+  useTitle(title)
+  return (
+    <header className="page-head">
+      <div>
+        <h1 className={echo ? "echo" : ""}>{title}</h1>
+        {children !== undefined && <p>{children}</p>}
+      </div>
+      {actions}
+    </header>
+  )
+}
+
+export const Problem = ({ error, retry }: { readonly error: Error; readonly retry: () => unknown }) => (
+  <Empty title={error.message}>
+    <Button icon="redo" onClick={() => void retry()}>Réessayer</Button>
+  </Empty>
+)
+
+interface Row {
+  readonly key: string
+  readonly faded?: boolean
+  readonly cells: ReadonlyArray<ReactNode>
+}
+/** The roles are written out because small screens lay the rows out as blocks, which drops the native ones. */
+export const Table = ({ label, columns, rows }: {
+  readonly label: string
+  readonly columns: ReadonlyArray<readonly [title: string, width: number]>
+  readonly rows: ReadonlyArray<Row>
+}) => (
+  <div className="table-box">
+    <table role="table" aria-label={label} className="stacked">
+      <thead role="rowgroup">
+        <tr role="row">
+          {columns.map(([title, width]) => (
+            <th key={title} role="columnheader" scope="col" style={{ width: `${width}%` }}>
+              {title === "" ? <span className="sr">Actions</span> : title}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {rows.map((row) => (
+          <tr key={row.key} role="row" className={row.faded === true ? "faded" : ""}>
+            {row.cells.map((cell, i) =>
+              i === 0
+                ? <th key="first" role="rowheader" scope="row">{cell}</th>
+                : <td key={columns[i]?.[0]} role="cell" data-label={columns[i]?.[0]}>{cell}</td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)
+
+/** For addresses outside the router: files to download, sign-in, documentation. */
+export const FileLink = ({ href, icon, children, download = true }: {
+  readonly href: string
+  readonly icon?: IconName
+  readonly children: ReactNode
+  readonly download?: boolean
+}) => (
+  <a className="btn soft" href={href} download={download ? "" : undefined}>
+    {icon !== undefined && <Icon name={icon} />}
+    <span>{children}</span>
+  </a>
+)
+
+export const CopyButton = ({ text, done, label = "Copier", kind = "soft" }: {
+  readonly text: string
+  readonly done: string
+  readonly label?: string
+  readonly kind?: "soft" | "primary"
+}) => {
+  const say = useSay()
+  return (
+    <Button
+      kind={kind}
+      icon="copy"
+      onClick={() =>
+        copyText(text).then(
+          () => say(done),
+          () => say.error(new Error("Le navigateur a refusé la copie. Sélectionnez le texte et copiez-le à la main."))
+        )}
+    >
+      {label}
+    </Button>
+  )
+}
+export const CopyField = ({ label, value, done }: { readonly label: string; readonly value: string; readonly done: string }) => (
+  <div className="copy-line">
+    <Field label={label} value={value} readOnly onFocus={(e) => e.target.select()} />
+    <CopyButton text={value} done={done} kind="primary" />
+  </div>
+)
+
+export const saveBlob = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = name.replace(/[/\\:]/g, "-")
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+/** Goes through fetch, so that a refusal becomes a message instead of a broken file. */
+export const downloadAs = async (url: string, name: string) => saveBlob(await (await raw(url)).blob(), name)

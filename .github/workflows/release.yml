@@ -1,0 +1,63 @@
+# A v* tag builds and publishes the image, then the GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --generate-notes
+
+  # Tells the cluster that a new image is there. It also looks by itself every ten minutes.
+  notify-flux:
+    needs: image
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - env:
+          URL: ${{ secrets.FLUX_WEBHOOK_URL }}
+          TOKEN: ${{ secrets.FLUX_WEBHOOK_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$URL" ]; then echo "No cluster to notify"; exit 0; fi
+          body=$(printf '{"tag":"%s"}' "$TAG")
+          sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$TOKEN" | awk '{print $NF}')
+          curl -fsS --retry 3 -X POST "$URL" -H 'Content-Type: application/json' -H "X-Signature: sha256=$sig" -d "$body"

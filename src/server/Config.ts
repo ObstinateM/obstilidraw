@@ -1,0 +1,93 @@
+import { Config, Context, Effect, Layer, Option, type Redacted } from "effect"
+
+export interface StorageS3 {
+  readonly kind: "s3"
+  readonly endpoint: string
+  readonly bucket: string
+  readonly region: string
+  readonly accessKeyId: string
+  readonly secretAccessKey: Redacted.Redacted
+}
+export interface StorageDisk {
+  readonly kind: "disk"
+  readonly path: string
+}
+
+export class AppConfig extends Context.Service<AppConfig, {
+  readonly port: number
+  readonly publicUrl: string
+  readonly name: string
+  readonly version: string
+  readonly databaseUrl: Redacted.Redacted
+  readonly storage: StorageS3 | StorageDisk
+  readonly backupsKept: number
+  readonly oidc: {
+    readonly issuer: string
+    readonly clientId: string
+    readonly clientSecret: Redacted.Redacted
+    readonly label: string
+    readonly scopes: string
+    readonly groupsClaim: string
+    readonly adminGroup: string
+    readonly editorGroup: string
+    readonly readerGroup: string
+    /** Anyone the provider lets in gets an account, without an invitation. */
+    readonly open: boolean
+    readonly defaultRole: "edit" | "read"
+    /** The addresses of this provider are right even when it does not say so. */
+    readonly trustEmail: boolean
+  }
+  readonly ai: { readonly provider: "anthropic" | "openai"; readonly model: string; readonly baseUrl: string; readonly key: Redacted.Redacted } | null
+}>()("obstilidraw/AppConfig") {
+  static readonly layer = Layer.effect(
+    AppConfig,
+    Effect.gen(function*() {
+      const text = (name: string, fallback: string) => Config.String(name).pipe(Config.withDefault(fallback))
+      const publicUrl = (yield* text("PUBLIC_URL", "http://localhost:3000")).replace(/\/+$/, "")
+      const bucket = yield* Config.option(Config.String("S3_BUCKET"))
+      const storage: StorageS3 | StorageDisk = Option.isSome(bucket)
+        ? {
+          kind: "s3",
+          bucket: bucket.value,
+          endpoint: (yield* Config.String("S3_ENDPOINT")).replace(/\/+$/, ""),
+          region: yield* text("S3_REGION", "us-east-1"),
+          accessKeyId: yield* Config.String("S3_ACCESS_KEY_ID"),
+          secretAccessKey: yield* Config.Redacted("S3_SECRET_ACCESS_KEY")
+        }
+        : { kind: "disk", path: yield* text("DATA_DIR", "./data") }
+      const aiKey = yield* Config.option(Config.Redacted("AI_API_KEY"))
+      const provider = (yield* text("AI_PROVIDER", "anthropic")) === "openai" ? "openai" as const : "anthropic" as const
+      return AppConfig.of({
+        port: yield* Config.Port("PORT").pipe(Config.withDefault(3000)),
+        publicUrl,
+        name: yield* text("INSTANCE_NAME", new URL(publicUrl).host),
+        version: yield* text("APP_VERSION", "dev"),
+        databaseUrl: yield* Config.Redacted("DATABASE_URL"),
+        storage,
+        backupsKept: yield* Config.Int("BACKUPS_KEPT").pipe(Config.withDefault(30)),
+        oidc: {
+          issuer: yield* Config.String("OIDC_ISSUER"),
+          clientId: yield* Config.String("OIDC_CLIENT_ID"),
+          clientSecret: yield* Config.Redacted("OIDC_CLIENT_SECRET"),
+          label: yield* text("OIDC_LABEL", "Continuer avec le SSO"),
+          scopes: yield* text("OIDC_SCOPES", "openid email profile"),
+          groupsClaim: yield* text("OIDC_GROUPS_CLAIM", "groups"),
+          adminGroup: yield* text("OIDC_ADMIN_GROUP", ""),
+          editorGroup: yield* text("OIDC_EDITOR_GROUP", ""),
+          readerGroup: yield* text("OIDC_READER_GROUP", ""),
+          open: (yield* text("OIDC_OPEN", "false")) === "true",
+          defaultRole: (yield* text("OIDC_DEFAULT_ROLE", "edit")) === "read" ? "read" : "edit",
+          trustEmail: (yield* text("OIDC_TRUST_EMAIL", "false")) === "true"
+        },
+        ai: Option.isSome(aiKey)
+          ? {
+            provider,
+            key: aiKey.value,
+            model: yield* text("AI_MODEL", provider === "anthropic" ? "claude-sonnet-5-6" : "gpt-5"),
+            baseUrl: yield* text("AI_BASE_URL", "")
+          }
+          : null
+      })
+    })
+  )
+}

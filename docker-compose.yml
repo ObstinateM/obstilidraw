@@ -1,0 +1,49 @@
+# Obstilidraw on your own machine, to try it: docker compose up, then http://localhost:3000
+# Sign in with admin@example.com and "password". Before opening it to anybody, replace
+# Dex with your own identity provider and every password below.
+services:
+  obstilidraw:
+    image: ghcr.io/obstinatem/obstilidraw:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      # The sign-in page of Dex, which shares the network of this container.
+      - "5556:5556"
+    environment:
+      PUBLIC_URL: http://localhost:3000
+      DATABASE_URL: postgres://obstilidraw:obstilidraw@postgres:5432/obstilidraw
+      OIDC_ISSUER: http://localhost:5556/dex
+      OIDC_CLIENT_ID: obstilidraw
+      OIDC_CLIENT_SECRET: obstilidraw-demo-secret
+      OIDC_LABEL: Se connecter avec Dex
+    volumes:
+      - obstilidraw:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: obstilidraw
+      POSTGRES_PASSWORD: obstilidraw
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U obstilidraw"]
+      interval: 5s
+      retries: 10
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.45.1
+    restart: unless-stopped
+    network_mode: service:obstilidraw
+    command: ["dex", "serve", "/etc/dex/demo.yaml"]
+    volumes:
+      - ./docker/dex.yaml:/etc/dex/demo.yaml:ro
+
+volumes:
+  obstilidraw:
+  postgres:

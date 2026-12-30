@@ -1,0 +1,65 @@
+{
+  "name": "obstilidraw",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted workspace for Excalidraw drawings",
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "vite build",
+    "start": "node src/server/main.ts",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "lint": "biome check",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@effect/ai-anthropic": "4.2.3",
+    "@effect/ai-openai-compat": "4.2.3",
+    "@effect/platform-node": "4.2.3",
+    "@effect/sql-pg": "4.2.3",
+    "@resvg/resvg-js": "2.6.2",
+    "aws4fetch": "1.0.20",
+    "effect": "4.2.3",
+    "fflate": "0.8.4",
+    "oauth4webapi": "3.8.9",
+    "perfect-freehand": "1.2.3",
+    "roughjs": "4.6.6",
+    "wawoff2": "2.0.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@effect/tsgo": "0.81.1",
+    "@effect/vitest": "4.2.3",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "3.6.0",
+    "@playwright/test": "1.66.1",
+    "@tanstack/react-query": "5.109.0",
+    "@tanstack/react-router": "1.172.1",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "idb": "8.0.4",
+    "jspdf": "4.2.1",
+    "pg": "8.23.1",
+    "pptxgenjs": "4.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2",
+    "workbox-window": "7.4.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ObstinateM/obstilidraw.git"
+  }
+}

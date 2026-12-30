@@ -1,0 +1,483 @@
+import { CaptureUpdateAction, Excalidraw, MainMenu, reconcileElements, restoreElements } from "@excalidraw/excalidraw"
+import "@excalidraw/excalidraw/index.css"
+import type { AppState, BinaryFileData, BinaryFiles, Collaborator, SocketId } from "@excalidraw/excalidraw/types"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { allows, type Element, type User } from "../../shared/Domain.ts"
+import { MAX_SELECTED } from "../../shared/Protocol.ts"
+import { alive, bounds } from "../../shared/elements.ts"
+import { api as server, currentLink, run } from "../api.ts"
+import { plural } from "../format.ts"
+import { Icon, type IconName } from "../icons.tsx"
+import { flush, holdDrawing } from "../offline.ts"
+import { client, refresh, threads as threadsQuery } from "../queries.ts"
+import { setTheme, useTheme } from "../theme.ts"
+import { Ask, Avatars, Button, Empty, LinkButton, Loading, Tag, useSay } from "../ui.tsx"
+import { AssistantPanel } from "./AssistantPanel.tsx"
+import { CommentsPanel, type Draft, Pins } from "./Comments.tsx"
+import type { Opened } from "./EditorPage.tsx"
+import "./editor.css"
+import { cursorId, type ExcalidrawImperativeAPI, filesOf, filesRecord, fromExcalidraw, loadFonts, toExcalidraw, whenLoaded } from "./excalidraw.ts"
+import { HistoryPanel } from "./HistoryPanel.tsx"
+import { Images } from "./images.ts"
+import { createOnServer, keepLocally } from "./save.ts"
+import { Session, type Status, useSession } from "./session.ts"
+import { ShapesPanel, storeShapes } from "./ShapesPanel.tsx"
+import { ShareDialog } from "./ShareDialog.tsx"
+
+export type PanelName = "formes" | "commentaires" | "historique" | "assistant"
+const PANELS: ReadonlyArray<readonly [PanelName, string, IconName]> = [
+  ["formes", "Formes", "shapes"],
+  ["commentaires", "Commentaires", "chat"],
+  ["historique", "Historique", "clock"],
+  ["assistant", "Assistant", "spark"]
+]
+/** Width under which Excalidraw switches to its own phone layout. */
+const NARROW = 730
+const SHARED_STATE = ["viewBackgroundColor", "gridSize", "gridStep", "gridModeEnabled"] as const
+
+interface Props {
+  readonly opened: Opened
+  readonly user: User | null
+  /** full: in the application. link: through a share link. embed: inside another site, only looking. */
+  readonly mode: "full" | "link" | "embed"
+  readonly guestName?: string | null
+  readonly startPanel?: string | undefined
+  readonly thread?: string | undefined
+  readonly element?: string | undefined
+}
+
+export const Editor = (props: Props) => {
+  const [files, setFiles] = useState<ReadonlyArray<BinaryFileData> | null>(null)
+  const { drawing } = props.opened
+  useEffect(() => {
+    let on = true
+    void Promise.all([filesOf(drawing.id, drawing.elements), loadFonts()]).then(([f]) => on && setFiles(f))
+    return () => {
+      on = false
+    }
+  }, [drawing])
+  return files === null ? <Loading /> : <Board {...props} files={files} />
+}
+
+const useWidth = () => {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    if (ref.current === null) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width))
+    observer.observe(ref.current)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+const State = ({ status, pending }: { readonly status: Status; readonly pending: number }) => {
+  if (status === "saved") return <span className="state" title="Enregistré"><Icon name="check" size={16} /><span className="sr">Enregistré</span></span>
+  if (status === "offline") {
+    return <Tag tone="warn">{pending > 0 ? `Hors ligne, ${plural(pending, "élément")} à envoyer` : "Hors ligne"}</Tag>
+  }
+  if (status === "denied") return <Tag tone="warn">Accès retiré</Tag>
+  return <span className="state" title="Enregistrement"><span className="spin" /><span className="sr">Enregistrement en cours</span></span>
+}
+
+const Board = ({ element, files, guestName = null, mode, opened, startPanel, thread, user }: Props & { readonly files: ReadonlyArray<BinaryFileData> }) => {
+  const navigate = useNavigate()
+  const say = useSay()
+  const theme = useTheme()
+  const { drawing } = opened
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
+  const [onApi] = useState(() => whenLoaded(setApi))
+  const [title, setTitle] = useState(drawing.title)
+  const [panel, setPanel] = useState<PanelName | null>(() => PANELS.find(([name]) => name === startPanel)?.[0] ?? null)
+  const [tool, setTool] = useState<"diagram" | "code">("diagram")
+  const [sharing, setSharing] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [active, setActive] = useState<string | null>(thread ?? null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [over, setOver] = useState<ReactNode>(null)
+  const [ref, width] = useWidth()
+  const narrow = width < NARROW
+
+  const meta = useRef({ ...drawing, title, isNew: opened.isNew })
+  meta.current.title = title
+  const [session] = useState(() =>
+    new Session({ id: drawing.id, elements: drawing.elements, appState: drawing.appState, pending: opened.pending, guestName })
+  )
+  const state = useSession(session)
+  // The server has the last word, but its answer must not make the toolbar blink on opening.
+  const canEdit = state.you === null ? allows(drawing.access, "edit") : state.canEdit
+  const editable = canEdit && mode !== "embed" && state.status !== "denied"
+  const mayComment = mode !== "embed" && allows(drawing.access, "comment")
+
+  // Life of the session
+
+  useEffect(() => {
+    const release = holdDrawing(drawing.id)
+    const { elements: _, appState: __, ...summary } = drawing
+    const stopKeeping = mode === "full"
+      ? keepLocally(session, () => ({ ...summary, title: meta.current.title }), () => meta.current.isNew)
+      : () => {}
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const start = async () => {
+      if (meta.current.isNew) {
+        try {
+          await createOnServer(session, { ...summary, title: meta.current.title })
+          meta.current.isNew = false
+        } catch {
+          timer = setTimeout(start, 5000)
+          return
+        }
+      }
+      session.connect()
+    }
+    void start()
+    return () => {
+      clearTimeout(timer)
+      stopKeeping()
+      session.close()
+      release()
+      setTimeout(() => void flush().then(() => refresh("drawings", "recent")), 800)
+    }
+  }, [session, drawing, mode])
+
+  // Between the session and the canvas
+
+  const images = useRef<Images | null>(null)
+  const applying = useRef(false)
+  const shared = useRef<Readonly<Record<string, unknown>>>(drawing.appState)
+
+  useEffect(() => {
+    if (api === null) return
+    const mover = new Images(drawing.id, api, (message) => say.error(new Error(message)))
+    mover.seen(files.map((f) => f.id))
+    images.current = mover
+    void mover.flush()
+    void mover.download(drawing.elements)
+
+    const show = (elements: ReadonlyArray<Element>, replace: boolean) => {
+      const incoming = restoreElements(toExcalidraw(elements), null)
+      const next = replace && !busy(api.getAppState())
+        ? incoming
+        : reconcileElements(api.getSceneElementsIncludingDeleted() as never, incoming as never, api.getAppState())
+      applying.current = true
+      api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER })
+      applying.current = false
+      void mover.download(elements)
+    }
+    const crowd = () => {
+      const people = new Map<SocketId, Collaborator>()
+      for (const p of session.getState().peers) {
+        if (p.id === session.getState().you?.id) continue
+        const at = session.pointers.get(p.id)
+        people.set(p.id as SocketId, {
+          id: cursorId(p.userId ?? p.id, p.color),
+          socketId: p.id as SocketId,
+          username: p.name,
+          color: { background: p.color, stroke: p.color },
+          button: at?.button ?? "up",
+          selectedElementIds: Object.fromEntries((at?.selected ?? []).map((id) => [id, true as const])),
+          ...(at?.pointer == null ? {} : { pointer: at.pointer })
+        })
+      }
+      api.updateScene({ collaborators: people })
+    }
+    let frame = 0
+    const off = session.on({
+      elements: show,
+      appState: (next) => {
+        shared.current = next
+        api.updateScene({ appState: next as Partial<AppState> as never, captureUpdate: CaptureUpdateAction.NEVER })
+      },
+      pointers: () => {
+        cancelAnimationFrame(frame)
+        frame = requestAnimationFrame(crowd)
+      },
+      changed: (what) => {
+        if (what === "comments") void client.invalidateQueries({ queryKey: ["threads", drawing.id] })
+        if (what === "versions") void client.invalidateQueries({ queryKey: ["versions", drawing.id] })
+        if (what === "title") {
+          void run(server.drawings.get({ params: { id: drawing.id } })).then((d) => setTitle(d.title)).catch(() => {})
+        }
+      }
+    })
+    // The server may have answered before the editor was ready to listen.
+    if (session.getState().you !== null) {
+      show(session.sorted(), true)
+      crowd()
+    }
+    return () => {
+      off()
+      cancelAnimationFrame(frame)
+      mover.stop()
+    }
+  }, [api, session, drawing, files, say])
+
+  // Opened from a search result: go to the element that matched.
+  useEffect(() => {
+    if (api === null) return
+    const target = element === undefined ? undefined : api.getSceneElements().find((e) => e.id === element)
+    const all = bounds(alive(fromExcalidraw(api.getSceneElements())))
+    const { height, width } = api.getAppState()
+    // A drawing that has to be shrunk needs some air around it.
+    const large = target === undefined && all !== null && (all.width > width * 0.85 || all.height > height * 0.7)
+    api.scrollToContent(target, large ? { fitToViewport: true, viewportZoomFactor: 0.85, animate: false } : { fitToContent: true, animate: false })
+    if (target !== undefined) api.updateScene({ appState: { selectedElementIds: { [target.id]: true } } })
+  }, [api, element])
+
+  const onChange = useCallback((scene: Parameters<NonNullable<React.ComponentProps<typeof Excalidraw>["onChange"]>>[0], appState: AppState, all: BinaryFiles) => {
+    if (applying.current || !session.getState().canEdit && session.getState().you !== null) return
+    const elements = fromExcalidraw(scene)
+    const behind = session.edit(elements)
+    if (behind.length > 0 && !busy(appState)) {
+      // A remote edit arrived while this element was being changed here, and it won: show it now.
+      const incoming = restoreElements(toExcalidraw(behind), null)
+      setTimeout(() => {
+        const current = apiRef.current
+        if (current === null || busy(current.getAppState())) return
+        current.updateScene({
+          elements: reconcileElements(current.getSceneElementsIncludingDeleted() as never, incoming as never, current.getAppState()),
+          captureUpdate: CaptureUpdateAction.NEVER
+        })
+      }, 0)
+    }
+    const changed = Object.fromEntries(
+      SHARED_STATE.filter((key) => appState[key] !== undefined && appState[key] !== (shared.current[key] ?? DEFAULTS[key])).map((key) => [key, appState[key]])
+    )
+    if (Object.keys(changed).length > 0) {
+      shared.current = { ...shared.current, ...changed }
+      session.editAppState(changed)
+    }
+    void images.current?.upload(elements, all)
+  }, [session])
+  const apiRef = useRef(api)
+  apiRef.current = api
+
+  const lastPointer = useRef(0)
+  const onPointerUpdate = useCallback((p: { pointer: { x: number; y: number; tool: "pointer" | "laser" }; button: "down" | "up" }) => {
+    const now = performance.now()
+    if (now - lastPointer.current < 40 && p.button === "up") return
+    lastPointer.current = now
+    session.send({
+      _tag: "Pointer",
+      pointer: p.pointer,
+      button: p.button,
+      selected: Object.keys(apiRef.current?.getAppState().selectedElementIds ?? {}).slice(0, MAX_SELECTED)
+    })
+  }, [session])
+
+  // Around the canvas
+
+  const others = state.peers.filter((p) => p.id !== state.you?.id)
+  const crowd = useMemo(() => {
+    const seen = new Map(others.map((p) => [p.userId ?? p.id, { id: p.id, name: p.name, color: p.color }]))
+    return Array.from(seen.values())
+  }, [others])
+  const list = useQuery({ ...threadsQuery(drawing.id), enabled: mode !== "embed" && !opened.isNew })
+  const open = (name: PanelName | null) => {
+    setPanel(name)
+    setOver(null)
+    if (name !== "commentaires") {
+      setDraft(null)
+      setActive(null)
+    }
+  }
+  const rename = async (name: string) => {
+    if (!meta.current.isNew) await run(server.drawings.update({ params: { id: drawing.id }, payload: { title: name } }))
+    setTitle(name)
+    await refresh("drawings", "recent")
+  }
+  const leave = () => void navigate({ to: "/c/$id", params: { id: drawing.collectionId } })
+
+  if (state.status === "denied") {
+    return (
+      <Empty title="Ce dessin ne vous est plus ouvert">
+        <p>Il a été supprimé, ou son partage a changé.</p>
+        {mode === "full" && <LinkButton to="/" kind="primary">Voir mes dessins</LinkButton>}
+      </Empty>
+    )
+  }
+
+  const available = PANELS.filter(([name]) =>
+    name === "commentaires" ? mode !== "embed" : mode === "full" && (name === "historique" || editable) && !opened.isNew
+  )
+  const following = state.live !== null && state.live.presenter.id !== state.you?.id
+  const actions = (
+    <div className="editor-actions">
+      {crowd.length > 0 && <Avatars people={crowd} max={3} />}
+      {mode === "full" && !narrow && panel === null && (
+        <LinkButton to="/d/$id/presenter" params={{ id: drawing.id }} icon="play">Présenter</LinkButton>
+      )}
+      {mode === "full" && editable && <Button kind="primary" onClick={() => setSharing(true)}>Partager</Button>}
+      {mode === "link" && user === null && (
+        <a className="btn primary" href={`/connexion?to=${encodeURIComponent(`/d/${drawing.id}`)}`}>Se connecter</a>
+      )}
+      {mode === "link" && user !== null && <LinkButton to="/" kind="soft">Mes dessins</LinkButton>}
+      {panel === null && available.length > 0 && (
+        <Button
+          icon={available.length === 1 ? "chat" : "side"}
+          aria-label={available.length === 1 ? "Commentaires" : "Ouvrir le panneau"}
+          onClick={() => open(available.length === 1 ? "commentaires" : list.data?.some((t) => t.resolvedAt === null) === true || !editable ? "commentaires" : "formes")}
+        />
+      )}
+    </div>
+  )
+
+  return (
+    <div className={`editor ${panel === null ? "" : "with-panel"}`}>
+      {narrow && mode !== "embed" && (
+        <header className="editor-head">
+          {mode === "full" ? <Button kind="ghost" icon="back" aria-label="Retour aux dessins" onClick={leave} /> : null}
+          <h1 className="clip">{title}</h1>
+          <State status={state.status} pending={state.pending} />
+          <span className="push" />
+          {available.some(([n]) => n === "commentaires") && <Button icon="chat" aria-label="Commentaires" onClick={() => open("commentaires")} />}
+          {mode === "full" && editable && <Button kind="primary" icon="share" aria-label="Partager" onClick={() => setSharing(true)} />}
+          {mode === "full" && <Button icon="side" aria-label="Ouvrir le panneau" onClick={() => open(editable ? "formes" : "historique")} />}
+        </header>
+      )}
+      <main ref={ref} className="canvas" aria-label={`Dessin ${title}`}>
+        <Excalidraw
+          excalidrawAPI={onApi}
+          langCode="fr-FR"
+          name={title}
+          theme={theme}
+          initialData={() => ({
+            elements: toExcalidraw(alive(drawing.elements)),
+            appState: { viewBackgroundColor: "#ffffff", ...(drawing.appState as Partial<AppState>), currentItemFontFamily: 5 },
+            files: filesRecord(files)
+          })}
+          isCollaborating
+          // Shortcuts work at once, without a first click on the drawing.
+          handleKeyboardGlobally={mode !== "embed"}
+          autoFocus={mode !== "embed"}
+          viewModeEnabled={!editable}
+          onChange={onChange}
+          onPointerUpdate={onPointerUpdate}
+          onLibraryChange={(items) => {
+            if (items.length === 0 || mode !== "full") return
+            void storeShapes(items).then(
+              () => say("Forme gardée dans vos bibliothèques", { label: "Voir", run: () => open("formes") }),
+              say.error
+            )
+            void api?.updateLibrary({ libraryItems: [] })
+          }}
+          renderTopRightUI={(mobile) => (mobile || narrow ? null : actions)}
+          UIOptions={{ canvasActions: { toggleTheme: true, clearCanvas: editable, loadScene: editable } }}
+        >
+          <MainMenu>
+            {mode === "full" && <MainMenu.Item icon={<Icon name="back" />} onSelect={leave}>Retour aux dessins</MainMenu.Item>}
+            {mode === "full" && editable && <MainMenu.Item icon={<Icon name="text" />} onSelect={() => setRenaming(true)}>Renommer</MainMenu.Item>}
+            {mode === "full" && !opened.isNew && (
+              <MainMenu.Item icon={<Icon name="play" />} onSelect={() => void navigate({ to: "/d/$id/presenter", params: { id: drawing.id } })}>
+                Présenter
+              </MainMenu.Item>
+            )}
+            <MainMenu.Separator />
+            {editable && <MainMenu.DefaultItems.LoadScene />}
+            <MainMenu.DefaultItems.Export />
+            <MainMenu.DefaultItems.SaveAsImage />
+            <MainMenu.DefaultItems.SearchMenu />
+            <MainMenu.DefaultItems.Help />
+            {editable && <MainMenu.DefaultItems.ClearCanvas />}
+            <MainMenu.Separator />
+            <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} onSelect={setTheme} />
+            {editable && <MainMenu.DefaultItems.ChangeCanvasBackground />}
+          </MainMenu>
+        </Excalidraw>
+        {!narrow && mode !== "embed" && (
+          <div className="editor-title">
+            {mode === "full" && panel === null && (
+              <span className="where">
+                <Link to="/c/$id" params={{ id: drawing.collectionId }}>{drawing.collectionName}</Link>
+                <span> /</span>
+              </span>
+            )}
+            <h1 className="clip">
+              {editable && mode === "full"
+                ? <button type="button" title="Renommer" onClick={() => setRenaming(true)}>{title}</button>
+                : title}
+            </h1>
+            {editable || state.status === "offline" ? <State status={state.status} pending={state.pending} /> : null}
+            {!editable && <Tag>Lecture seule</Tag>}
+          </div>
+        )}
+        {api !== null && mode !== "embed" && over === null && (
+          <Pins
+            api={api}
+            threads={list.data ?? []}
+            active={active}
+            draft={draft}
+            onPick={(id) => {
+              setPanel("commentaires")
+              setActive(id)
+              setDraft(null)
+            }}
+            onDraft={(d) => {
+              setPanel("commentaires")
+              setDraft(d)
+            }}
+          />
+        )}
+        {over}
+        {following && over === null && (
+          <div className="editor-live" role="status">
+            <span><strong>{state.live?.presenter.name}</strong> présente ce dessin</span>
+            {currentLink() === null
+              ? <LinkButton to="/d/$id/suivre" params={{ id: drawing.id }} kind="primary">Suivre</LinkButton>
+              : <LinkButton to="/l/$token/suivre" params={{ token: currentLink()! }} kind="primary">Suivre</LinkButton>}
+          </div>
+        )}
+      </main>
+      {panel !== null && api !== null && (
+        <aside className={`panel ${panel === "assistant" && tool === "code" ? "wide" : ""}`} aria-label={PANELS.find(([n]) => n === panel)?.[1]}>
+          <div className="panel-tabs">
+            {available.map(([name, label, icon]) => (
+              <Button key={name} kind="ghost" icon={icon} aria-label={label} aria-pressed={name === panel} className={name === panel ? "on" : ""} onClick={() => open(name)} />
+            ))}
+            <span className="push" />
+            <Button kind="ghost" icon="close" aria-label="Fermer le panneau" onClick={() => open(null)} />
+          </div>
+          <h2>{PANELS.find(([n]) => n === panel)?.[1]}</h2>
+          {panel === "formes" && <ShapesPanel api={api} />}
+          {panel === "commentaires" && (
+            <CommentsPanel
+              drawing={drawing}
+              user={user}
+              guestName={guestName}
+              mayComment={mayComment}
+              threads={list}
+              active={active}
+              onActive={(id) => {
+                setActive(id)
+                setDraft(null)
+              }}
+              draft={draft}
+              onDraft={setDraft}
+              online={state.status === "saved" || state.status === "saving"}
+            />
+          )}
+          {panel === "historique" && (
+            <HistoryPanel drawing={drawing} editable={editable} session={session} onShow={setOver} onRestored={() => say("Version restaurée")} />
+          )}
+          {panel === "assistant" && <AssistantPanel api={api} onShow={setOver} tab={tool} onTab={setTool} />}
+        </aside>
+      )}
+      {sharing && <ShareDialog drawing={{ ...drawing, title }} user={user} onClose={() => setSharing(false)} />}
+      {renaming && <Ask title="Renommer le dessin" field="Titre" initial={title} action="Renommer" onDone={rename} onClose={() => setRenaming(false)} />}
+    </div>
+  )
+}
+
+const DEFAULTS: Readonly<Record<(typeof SHARED_STATE)[number], unknown>> = {
+  viewBackgroundColor: "#ffffff",
+  gridSize: 20,
+  gridStep: 5,
+  gridModeEnabled: false
+}
+
+/** True while an element is being drawn, moved, resized or typed in. */
+const busy = (s: Partial<AppState>) =>
+  s.newElement != null || s.editingTextElement != null || s.resizingElement != null || s.multiElement != null ||
+  s.selectedElementsAreBeingDragged === true || s.isResizing === true || s.isRotating === true || s.selectedLinearElement?.isDragging === true

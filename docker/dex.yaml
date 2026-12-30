@@ -1,0 +1,20 @@
+# A demo identity provider with one account: admin@example.com, password "password".
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: obstilidraw
+    name: Obstilidraw
+    secret: obstilidraw-demo-secret
+    redirectURIs:
+      - http://localhost:3000/auth/callback
+enablePasswordDB: true
+staticPasswords:
+  - email: admin@example.com
+    username: Admin
+    userID: 6f1ed002-0000-4000-8000-000000000001
+    hash: "$2y$10$VEDqPWj6/qHsa9bPnYYRMuw9.Wdnq22OlikuWAM/n4S3rj.NhZWEW"

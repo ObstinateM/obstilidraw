@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+.env
+.env.local
+test-results
+playwright-report
+*.log
+.DS_Store
+src/web/public/excalidraw
+src/web/dev-dist

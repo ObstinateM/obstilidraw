@@ -1,0 +1,140 @@
+import { CaptureUpdateAction, exportToSvg } from "@excalidraw/excalidraw"
+import type { LibraryItems } from "@excalidraw/excalidraw/types"
+import { useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import type { Element, Library, LibraryItem } from "../../shared/Domain.ts"
+import { fold } from "../../shared/elements.ts"
+import { api as server, run } from "../api.ts"
+import { client, libraries as librariesQuery, refresh } from "../queries.ts"
+import { useTheme } from "../theme.ts"
+import { Ask, Button, Empty, Field, LinkButton, Loading, Select, Tag, useSay } from "../ui.tsx"
+import { centre, cloneElements, type ExcalidrawImperativeAPI, fromExcalidraw, loadFonts, toExcalidraw } from "./excalidraw.ts"
+
+const MINE = "Mes formes"
+const elementsOf = (item: Pick<LibraryItem, "elements">) => item.elements as unknown as ReadonlyArray<Element>
+
+/** Shapes kept with the "add to library" command of the editor go to a library of the person. */
+export const storeShapes = async (items: LibraryItems) => {
+  const all = await client.fetchQuery(librariesQuery)
+  const entries = items.map((i) => ({ name: i.name ?? "Forme", elements: i.elements as unknown as LibraryItem["elements"] }))
+  const mine = all.find((l) => l.mine && l.name === MINE)
+  if (mine === undefined) await run(server.libraries.create({ payload: { name: MINE, items: entries } }))
+  else for (const e of entries) await run(server.libraries.addItem({ params: { id: mine.id }, payload: e }))
+  await refresh("libraries")
+}
+
+export const ShapePicture = ({ item }: { readonly item: LibraryItem }) => {
+  const box = useRef<HTMLSpanElement>(null)
+  const theme = useTheme()
+  useEffect(() => {
+    let on = true
+    void loadFonts()
+      .then(() => exportToSvg({
+        elements: toExcalidraw(elementsOf(item)) as never,
+        files: null,
+        exportPadding: 8,
+        skipInliningFonts: true,
+        appState: { exportBackground: false, exportWithDarkMode: theme === "dark" }
+      }))
+      .then((svg) => {
+        if (!on) return
+        svg.setAttribute("aria-hidden", "true")
+        box.current?.replaceChildren(svg)
+      })
+      .catch(() => {})
+    return () => {
+      on = false
+    }
+  }, [item, theme])
+  return <span ref={box} className="shape-picture" />
+}
+
+const Shape = ({ api, item }: { readonly api: ExcalidrawImperativeAPI; readonly item: LibraryItem }) => (
+  <button
+    type="button"
+    className="shape"
+    title={item.name}
+    draggable
+    onDragStart={(e) => {
+      // The canvas reads this type itself, and drops the shape under the pointer.
+      e.dataTransfer.setData(
+        "application/vnd.excalidrawlib+json",
+        JSON.stringify({ type: "excalidrawlib", version: 2, source: "obstilidraw", libraryItems: [{ id: item.id, status: "unpublished", created: 1, name: item.name, elements: item.elements }] })
+      )
+    }}
+    onClick={() => {
+      const added = cloneElements(elementsOf(item), centre(api))
+      api.updateScene({
+        elements: [...api.getSceneElementsIncludingDeleted(), ...toExcalidraw(added)],
+        appState: { selectedElementIds: Object.fromEntries(added.map((e) => [e.id, true as const])) },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY
+      })
+    }}
+  >
+    <ShapePicture item={item} />
+    <span className="clip">{item.name}</span>
+  </button>
+)
+
+const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeAPI; readonly libraries: ReadonlyArray<Library>; readonly onClose: () => void }) => {
+  const mine = libraries.filter((l) => l.mine || l.shared)
+  const [target, setTarget] = useState(mine[0]?.id ?? "")
+  return (
+    <Ask
+      title="Garder la sélection"
+      field="Nom de la forme"
+      text={mine.length === 0
+        ? `Elle ira dans une nouvelle bibliothèque, « ${MINE} ».`
+        : <Select label="Bibliothèque" className="select full" value={target} options={mine.map((l) => [l.id, l.name])} onPick={setTarget} />}
+      action="Garder"
+      onDone={async (name) => {
+        const ids = api.getAppState().selectedElementIds
+        const elements = fromExcalidraw(api.getSceneElements()).filter((e) => ids[e.id] === true || (typeof e["containerId"] === "string" && ids[e["containerId"]] === true))
+        const item = { name, elements }
+        if (target === "") await run(server.libraries.create({ payload: { name: MINE, items: [item] } }))
+        else await run(server.libraries.addItem({ params: { id: target }, payload: item }))
+        await refresh("libraries")
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
+export const ShapesPanel = ({ api }: { readonly api: ExcalidrawImperativeAPI }) => {
+  const list = useQuery(librariesQuery)
+  const [q, setQ] = useState("")
+  const [keeping, setKeeping] = useState(false)
+  const say = useSay()
+  if (list.isPending) return <Loading />
+  if (list.isError) return <p className="muted">{list.error.message}</p>
+  const wanted = fold(q.trim())
+  const shown = list.data
+    .map((l) => ({ ...l, items: l.items.filter((i) => wanted === "" || fold(`${i.name} ${l.name}`).includes(wanted)) }))
+    .filter((l) => l.items.length > 0)
+  return (
+    <>
+      <Field label="Chercher une forme" hidden icon="search" placeholder="Chercher une forme" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+      <Button
+        icon="plus"
+        onClick={() => {
+          if (Object.keys(api.getAppState().selectedElementIds).length === 0) say("Sélectionnez d'abord des éléments du dessin")
+          else setKeeping(true)
+        }}
+      >
+        Garder la sélection
+      </Button>
+      {shown.length === 0 && (
+        <Empty title={wanted === "" ? "Aucune forme pour l'instant" : "Aucune forme à ce nom"}>
+          {wanted === "" && <LinkButton to="/formes" icon="dl">Importer une bibliothèque</LinkButton>}
+        </Empty>
+      )}
+      {shown.map((l) => (
+        <section key={l.id}>
+          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>Équipe</Tag>}</div>
+          <div className="shapes">{l.items.map((i) => <Shape key={i.id} api={api} item={i} />)}</div>
+        </section>
+      ))}
+      {keeping && <Keep api={api} libraries={list.data} onClose={() => setKeeping(false)} />}
+    </>
+  )
+}

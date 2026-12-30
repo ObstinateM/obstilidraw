@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "types": ["node", "vite/client"],
+    "plugins": [{ "name": "@effect/language-service", "ignoreEffectSuggestionsInTscExitCode": true, "ignoreEffectWarningsInTscExitCode": true }]
+  },
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "scripts", "playwright.config.ts"]
+}

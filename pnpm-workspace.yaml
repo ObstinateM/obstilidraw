@@ -1,0 +1,10 @@
+minimumReleaseAgeExclude:
+  - '@effect/platform-node-shared@4.2.3'
+  - '@effect/platform-node@4.2.3'
+  - '@effect/sql-pg@4.2.3'
+  - effect@4.2.3
+  - '@effect/ai-anthropic@4.2.3'
+  - '@effect/ai-openai-compat@4.2.3'
+  - '@effect/vitest@4.2.3'
+allowBuilds:
+  core-js: false
