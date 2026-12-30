@@ -8,7 +8,7 @@ export class RenderFailed extends Data.TaggedError("RenderFailed")<{ readonly re
 const SCRIPT = fileURLToPath(new URL("./worker.ts", import.meta.url))
 const TIMEOUT = "15 seconds"
 /** In kilobytes. Linux only: elsewhere the shell refuses it and the process runs without. */
-const MEMORY = 1_500_000
+const MEMORY = 1_000_000
 
 const spawn = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
