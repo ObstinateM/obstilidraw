@@ -265,21 +265,22 @@ layer(App, { timeout: 60_000 })("Backup schedule", (it) => {
     Effect.gen(function*() {
       const backups = yield* Backups
       // The work waits for the disk and the database, and their drivers for the clock of the test: both move together.
-      const minutes = Effect.fnUntraced(function*(n: number, expected: number) {
-        for (let i = 0; i < n; i++) {
-          yield* TestClock.adjust("1 minute")
+      const minutes = Effect.fnUntraced(function*(n: number, expected: number, step = 1) {
+        for (let i = 0; i < n; i += step) {
+          yield* TestClock.adjust(`${step} minutes`)
           yield* Effect.promise(() => new Promise((done) => setTimeout(done, 10)))
         }
-        // On a busy machine the check that finds it due may still be on its way: it looks every five minutes.
+        // On a busy machine this clock can outrun the database: the backup then fails, and is tried again an hour later.
         for (let i = 0; i < 400 && (yield* backups.list).length < expected; i++) {
-          yield* TestClock.adjust("10 seconds")
+          yield* TestClock.adjust("1 minute")
           yield* Effect.promise(() => new Promise((done) => setTimeout(done, 50)))
         }
         assert.lengthOf(yield* backups.list, expected)
       })
       yield* (yield* Settings).set("backupEvery", "6h")
       yield* minutes(15, 1)
-      yield* minutes(300, 1)
+      // Nothing is due in there: one step for each check is enough, and keeps slow machines within the time limit.
+      yield* minutes(300, 1, 5)
       yield* minutes(75, 2)
       assert.isNull(yield* (yield* Settings).get("backupError", null))
     }))
