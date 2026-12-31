@@ -25,7 +25,13 @@ export interface Item {
   readonly points: ReadonlyArray<Point>
   readonly pressures: ReadonlyArray<number>
   readonly simulatePressure: boolean
-  readonly finished: boolean
+  /** The same width all along, as opposed to a line that follows the pressure or the speed. */
+  readonly evenWidth: boolean
+  readonly streamline: number
+  /** The part of an ellipse that is drawn, in radians, clockwise from the right. */
+  readonly arc: { readonly start: number; readonly sweep: number } | null
+  /** When a sticky note was written, in milliseconds. */
+  readonly created: number | null
   readonly elbowed: boolean
   readonly startArrowhead: string | null
   readonly endArrowhead: string | null
@@ -51,10 +57,16 @@ export interface Crop {
 }
 
 const TYPES = new Set([
-  "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "text", "image", "frame", "magicframe", "embeddable", "iframe"
+  "rectangle", "stickynote", "diamond", "ellipse", "line", "arrow", "freedraw", "text", "image", "frame", "magicframe", "embeddable", "iframe"
 ])
 const FAR = 1e7
 const INK = "#1e1e1e"
+const NOTE = "#ffdf6b"
+const TURN = Math.PI * 2
+/** Names that older versions of the editor gave to the ends of an arrow. */
+const OLD_HEADS: Record<string, string> = {
+  dot: "circle", crowfoot_one: "cardinality_one", crowfoot_many: "cardinality_many", crowfoot_one_or_many: "cardinality_one_or_many"
+}
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
 const num = (v: unknown, fallback: number, min: number, max: number): number =>
@@ -96,6 +108,12 @@ const cropOf = (v: unknown): Crop | null => {
     : null
 }
 
+const arcOf = (v: unknown): Item["arc"] => {
+  const a = record(v)
+  if (a === null || !finite(a["start"]) || !finite(a["sweep"]) || a["sweep"] <= 0 || a["sweep"] >= TURN - 1e-6) return null
+  return { start: ((a["start"] % TURN) + TURN) % TURN, sweep: a["sweep"] }
+}
+
 /** Returns null for what cannot be drawn. */
 export const itemOf = (e: Element): Item | null => {
   if (record(e) === null || typeof e.id !== "string" || !TYPES.has(e.type)) return null
@@ -109,8 +127,12 @@ export const itemOf = (e: Element): Item | null => {
   const font = num(e["fontFamily"], 5, 0, 1000)
   const roundness = record(e["roundness"])
   const scale = Array.isArray(e["scale"]) ? e["scale"] : []
-  const arrowhead = (key: string, missing: string | null): string | null =>
-    e.type !== "arrow" ? null : e[key] === undefined ? missing : str(e[key])
+  const arrowhead = (key: string, missing: string | null): string | null => {
+    const head = e.type !== "arrow" ? null : e[key] === undefined ? missing : str(e[key])
+    return head === null ? null : OLD_HEADS[head] ?? head
+  }
+  const stroke = record(e["strokeOptions"])
+  const background = color(e["backgroundColor"], "transparent")
   return {
     id: e.id,
     type: e.type,
@@ -120,7 +142,7 @@ export const itemOf = (e: Element): Item | null => {
     height: Math.abs(e.height),
     angle: num(e["angle"], 0, -1000, 1000),
     stroke: color(e["strokeColor"], INK),
-    background: color(e["backgroundColor"], "transparent"),
+    background: e.type === "stickynote" && isTransparent(background) ? NOTE : background,
     fillStyle: str(e["fillStyle"]) ?? "solid",
     strokeWidth: num(e["strokeWidth"], 2, 0.1, 500),
     strokeStyle: str(e["strokeStyle"]) ?? "solid",
@@ -133,7 +155,10 @@ export const itemOf = (e: Element): Item | null => {
     points: points ?? [],
     pressures: Array.isArray(e["pressures"]) ? e["pressures"].map((p) => num(p, 0.5, 0, 1)) : [],
     simulatePressure: e["simulatePressure"] !== false,
-    finished: Boolean(e["lastCommittedPoint"]),
+    evenWidth: stroke?.["variability"] === "constant",
+    streamline: num(stroke?.["streamline"], 0.5, 0, 1),
+    arc: e.type === "ellipse" ? arcOf(e["arc"]) : null,
+    created: finite(e["created"]) && e["created"] > 0 && e["created"] < 8e15 ? e["created"] : null,
     elbowed: e["elbowed"] === true,
     startArrowhead: arrowhead("startArrowhead", null),
     endArrowhead: arrowhead("endArrowhead", "arrow"),

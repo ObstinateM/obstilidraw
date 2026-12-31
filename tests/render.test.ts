@@ -69,6 +69,25 @@ layer(Render.layer, { timeout: 20_000 })("Render", (it) => {
       assert.strictEqual((yield* png({ elements: [el("rectangle", 0, 0, 50, 50, { isDeleted: true })] })).ink, 0)
     }))
 
+  it.effect("draws the sticky notes, pie slices and arrow heads of the current editor", () =>
+    Effect.gen(function*() {
+      const note = yield* png({ padding: 0, elements: [el("stickynote", 0, 0, 100, 100, { backgroundColor: "#ffdf6b", created: 1.6e12 })] })
+      assert.strictEqual(note.at(50, 40), "ffdf6bff")
+      // A quarter of a disc: filled below on the right, where the angles start, and empty across.
+      const slice = yield* png({
+        padding: 0,
+        elements: [el("ellipse", 0, 0, 100, 100, { backgroundColor: "#ff0000", arc: { start: 0, sweep: Math.PI / 2 } })]
+      })
+      assert.strictEqual(slice.at(70, 70), "ff0000ff")
+      assert.strictEqual(slice.at(25, 25), "ffffffff")
+      const arrow = (endArrowhead: string | null) =>
+        png({ padding: 20, elements: [el("arrow", 0, 0, 100, 0, { points: [[0, 0], [100, 0]], startArrowhead: null, endArrowhead })] })
+      const bare = yield* arrow(null)
+      for (const head of ["cardinality_one", "cardinality_many", "cardinality_zero_or_many", "crowfoot_many", "circle_outline"]) {
+        assert.isAbove((yield* arrow(head)).ink, bare.ink, head)
+      }
+    }))
+
   it.effect("escapes what users write and never points to another host", () =>
     Effect.gen(function*() {
       const attack = `"><script>alert(1)</script><image href="https://evil.test/a.png"/>&`

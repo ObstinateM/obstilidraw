@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, exportToSvg } from "@excalidraw/excalidraw"
+import { CaptureUpdateAction, exportScene } from "@excalidraw/excalidraw"
 import type { LibraryItems } from "@excalidraw/excalidraw/types"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
@@ -29,12 +29,10 @@ export const ShapePicture = ({ item }: { readonly item: LibraryItem }) => {
   useEffect(() => {
     let on = true
     void loadFonts()
-      .then(() => exportToSvg({
-        elements: toExcalidraw(elementsOf(item)) as never,
-        files: null,
-        exportPadding: 8,
-        skipInliningFonts: true,
-        appState: { exportBackground: false, exportWithDarkMode: theme === "dark" }
+      .then(() => exportScene({
+        type: "svg",
+        data: { elements: toExcalidraw(elementsOf(item)) as never, files: null },
+        config: { canvasBackgroundColor: false, theme, padding: 8, skipInliningFonts: true }
       }))
       .then((svg) => {
         if (!on) return

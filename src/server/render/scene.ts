@@ -3,7 +3,7 @@ import type { Element } from "../../shared/Domain.ts"
 import { alive, type Box, byIndex } from "../../shared/elements.ts"
 import { baseline, type Face, family, type Fonts, HELVETICA } from "./fonts.ts"
 import { color, isTransparent, type Item, itemOf } from "./item.ts"
-import { cornerRadius, flatBounds, type Four, freedrawPath, labelCenter, pathData, shapesOf, turnedBounds } from "./shapes.ts"
+import { cornerRadius, flatBounds, type Four, freedrawPath, labelCenter, noteDate, notePath, pathData, shapesOf, turnedBounds } from "./shapes.ts"
 
 export interface RenderInput {
   readonly elements: ReadonlyArray<Element>
@@ -201,6 +201,7 @@ export function* textsOf(scene: Scene): Generator<{ text: string; font: number }
     if (item.type === "text") yield item
     else if (isFrame(item) && scene.outlines) yield { text: frameName(item), font: HELVETICA }
     else if (isEmbed(item)) yield { text: embedLabel(item), font: HELVETICA }
+    else if (item.type === "stickynote") yield { text: noteDate(item), font: HELVETICA }
     if (label !== null) yield label.item
   }
 }
@@ -361,6 +362,16 @@ export const draw = (scene: Scene, fonts: Fonts, mode: Mode): Drawing => {
       : `<g ${transform(item, flat)} stroke-linecap="round" stroke-linejoin="round"${fade(item.opacity)}>${paths.join("")}</g>`
   }
 
+  const note = ({ flat, item }: Placed): string => {
+    const path = notePath(item, false)
+    const date = noteDate(item)
+    return `<g ${transform(item, flat)}${item.opacity === 1 ? "" : ` opacity="${n(item.opacity)}"`}>` +
+      `<path d="${notePath(item, true)}" fill="#000" fill-opacity="0.16"/>` +
+      `<path d="${path}" fill="${xml(item.background)}" stroke="#000" stroke-opacity="0.08" stroke-width="0.5"/>` +
+      (date === "" ? "" : line(date, item.width - 16, item.height - 14, { font: HELVETICA, fontSize: 12, textAlign: "right" }, item.stroke)) +
+      "</g>"
+  }
+
   const embed = (placed: Placed): string => {
     const { flat, item } = placed
     const content = embedLabel(item)
@@ -433,6 +444,7 @@ export const draw = (scene: Scene, fonts: Fonts, mode: Mode): Drawing => {
     if (isEmbed(item)) return embed(placed)
     if (item.type === "text") return text(placed)
     if (item.type === "image") return image(placed)
+    if (item.type === "stickynote") return note(placed)
     return strokes(placed)
   }
 

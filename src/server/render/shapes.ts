@@ -1,10 +1,11 @@
 import { getStroke } from "perfect-freehand"
 import rough from "roughjs"
 import type { Drawable, Op, Options } from "roughjs/bin/core"
+import { Random } from "roughjs/bin/math.js"
 import { isTransparent, type Item, type Point } from "./item.ts"
 
 /*
- * A port of scene/Shape.ts and element/bounds.ts of Excalidraw 0.18.1. The order of the
+ * A port of shape.ts, bounds.ts and stickyNote.ts of the element package of Excalidraw. The order of the
  * calls and the options matter: with the same seed they give the same hand drawn strokes.
  */
 
@@ -94,11 +95,10 @@ const diamondPoints = (item: Item): ReadonlyArray<P> => {
 const curveOps = (shape: Drawable | undefined): ReadonlyArray<Op> =>
   shape === undefined ? [] : (shape.sets.find((s) => s.type === "path") ?? shape.sets[0])?.ops ?? []
 
-const HEAD_SIZE: Record<string, number> = {
-  arrow: 25, diamond: 12, diamond_outline: 12, crowfoot_many: 20, crowfoot_one: 20, crowfoot_one_or_many: 20
-}
+const HEAD_SIZE: Record<string, number> = { arrow: 25, diamond: 12, diamond_outline: 12, cardinality_one: 20 }
 
-const arrowheadPoints = (item: Item, shape: Drawable, start: boolean, head: string): Array<number> | null => {
+/** `offset` moves the head along the arrow, in head sizes, for those made of several parts. */
+const arrowheadPoints = (item: Item, shape: Drawable, start: boolean, head: string, offset = 0): Array<number> | null => {
   const ops = curveOps(shape)
   if (ops.length < 2) return null
   const index = start ? 1 : ops.length - 1
@@ -108,10 +108,10 @@ const arrowheadPoints = (item: Item, shape: Drawable, start: boolean, head: stri
   const p0 = (before.op === "move" ? before.data.slice(0, 2) : before.data.slice(4, 6)) as P
   const at = (t: number, i: 0 | 1): number =>
     (1 - t) ** 3 * d[4 + i]! + 3 * t * (1 - t) ** 2 * d[2 + i]! + 3 * t ** 2 * (1 - t) * d[i]! + p0[i] * t ** 3
-  const [x2, y2]: P = start ? p0 : [d[4]!, d[5]!]
+  const [endX, endY]: P = start ? p0 : [d[4]!, d[5]!]
   const x1 = at(0.3, 0)
   const y1 = at(0.3, 1)
-  const reach = Math.hypot(x2 - x1, y2 - y1)
+  const reach = Math.hypot(endX - x1, endY - y1)
   if (reach === 0) return null
 
   const { points } = item
@@ -119,13 +119,19 @@ const arrowheadPoints = (item: Item, shape: Drawable, start: boolean, head: stri
   const next: Point = points.length > 1 ? (start ? points[1]! : points[points.length - 2]!) : [0, 0]
   const rhombus = head === "diamond" || head === "diamond_outline"
   const size = Math.min(HEAD_SIZE[head] ?? 15, distance(tip, next) * (rhombus ? 0.25 : 0.5))
-  const xs = x2 - ((x2 - x1) / reach) * size
-  const ys = y2 - ((y2 - y1) / reach) * size
-  if (head === "dot" || head === "circle" || head === "circle_outline") {
+  const nx = (endX - x1) / reach
+  const ny = (endY - y1) / reach
+  const x2 = endX - nx * size * offset
+  const y2 = endY - ny * size * offset
+  const xs = x2 - nx * size
+  const ys = y2 - ny * size
+  if (head === "circle" || head === "circle_outline") {
     return [x2, y2, Math.hypot(ys - y2, xs - x2) + item.strokeWidth - 2]
   }
-  const angle = ((head === "bar" ? 90 : head === "arrow" ? 20 : 25) * Math.PI) / 180
-  if (head === "crowfoot_many" || head === "crowfoot_one_or_many") {
+  // A short arrow opens its head wider, or it would look like a plain line.
+  const open = 20 + 10 * Math.min(1, Math.max(0, (25 - size) / 15))
+  const angle = ((head === "bar" ? 90 : head === "arrow" ? open : 25) * Math.PI) / 180
+  if (head === "cardinality_many") {
     return [xs, ys, ...rotate([x2, y2], [xs, ys], -angle), ...rotate([x2, y2], [xs, ys], angle)]
   }
   const a = rotate([xs, ys], [x2, y2], -angle)
@@ -139,39 +145,60 @@ const arrowheadPoints = (item: Item, shape: Drawable, start: boolean, head: stri
   return [x2, y2, ...a, ...b]
 }
 
-/** `options` is shared by both ends and changed on the way, as in the editor. */
+/** What an arrow carries at one end: one or several small shapes. */
 const arrowhead = (item: Item, shape: Drawable, start: boolean, head: string, options: Options, canvas: string): Array<Drawable> => {
-  const p = arrowheadPoints(item, shape, start, head)
-  if (p === null) return []
-  const fill = head.endsWith("_outline") ? canvas : item.stroke
+  const circle = (offset: number, scale: number, fill: string): Array<Drawable> => {
+    const p = arrowheadPoints(item, shape, start, "circle", offset)
+    const { strokeLineDash: _, ...plain } = options
+    return p === null ? [] : [generator.circle(p[0]!, p[1]!, p[2]! * scale, {
+      ...plain, fill, fillStyle: "solid", disableMultiStroke: true, roughness: Math.min(0.5, options.roughness ?? 0)
+    })]
+  }
+  const lines = (): Options => {
+    const { strokeLineDash: _, ...plain } = options
+    return { ...plain, roughness: Math.min(1, options.roughness ?? 0), ...(item.strokeStyle === "dotted" ? { strokeLineDash: [1.5, 4 + item.strokeWidth] } : {}) }
+  }
+  const bar = (offset: number): Array<Drawable> => {
+    const p = arrowheadPoints(item, shape, start, "cardinality_one", offset)
+    return p === null ? [] : [generator.line(p[2]!, p[3]!, p[4]!, p[5]!, lines())]
+  }
+  const toTip = (name: string): Array<Drawable> => {
+    const p = arrowheadPoints(item, shape, start, name)
+    return p === null ? [] : [generator.line(p[2]!, p[3]!, p[0]!, p[1]!, lines()), generator.line(p[4]!, p[5]!, p[0]!, p[1]!, lines())]
+  }
   switch (head) {
-    case "dot":
     case "circle":
+      return circle(0, 1, item.stroke)
     case "circle_outline":
-      delete options.strokeLineDash
-      return [generator.circle(p[0]!, p[1]!, p[2]!, { ...options, fill, fillStyle: "solid", roughness: Math.min(0.5, options.roughness ?? 0) })]
+      return circle(0, 1, canvas)
+    case "cardinality_one":
+      return bar(0)
+    case "cardinality_many":
+      return toTip(head)
+    case "cardinality_one_or_many":
+      return [...toTip("cardinality_many"), ...bar(-0.25)]
+    case "cardinality_exactly_one":
+      return [...bar(-0.5), ...bar(0)]
+    case "cardinality_zero_or_one":
+      return [...circle(1.5, 0.8, canvas), ...bar(-0.5)]
+    case "cardinality_zero_or_many":
+      return [...toTip("cardinality_many"), ...circle(1.5, 0.8, canvas)]
     case "triangle":
     case "triangle_outline":
     case "diamond":
     case "diamond_outline": {
-      delete options.strokeLineDash
+      const p = arrowheadPoints(item, shape, start, head)
+      if (p === null) return []
+      const { strokeLineDash: _, ...plain } = options
       const corners: Array<P> = []
       for (let i = 0; i < p.length; i += 2) corners.push([p[i]!, p[i + 1]!])
-      return [generator.polygon([...corners, corners[0]!], { ...options, fill, fillStyle: "solid", roughness: Math.min(1, options.roughness ?? 0) })]
+      return [generator.polygon(corners, {
+        ...plain, fill: head.endsWith("_outline") ? canvas : item.stroke, fillStyle: "solid", disableMultiStroke: true, preserveVertices: true,
+        roughness: Math.min(1, options.roughness ?? 0)
+      })]
     }
-    case "crowfoot_one":
-      return [generator.line(p[2]!, p[3]!, p[4]!, p[5]!, options)]
-    default: {
-      if (item.strokeStyle === "dotted") options.strokeLineDash = [1.5, 4 + item.strokeWidth]
-      else delete options.strokeLineDash
-      options.roughness = Math.min(1, options.roughness ?? 0)
-      const lines = [generator.line(p[2]!, p[3]!, p[0]!, p[1]!, options), generator.line(p[4]!, p[5]!, p[0]!, p[1]!, options)]
-      if (head === "crowfoot_one_or_many") {
-        const one = arrowheadPoints(item, shape, start, "crowfoot_one")
-        if (one !== null) lines.push(generator.line(one[2]!, one[3]!, one[4]!, one[5]!, options))
-      }
-      return lines
-    }
+    default:
+      return toTip(head)
   }
 }
 
@@ -257,7 +284,9 @@ export const shapesOf = (item: Item, canvas: string): Array<Drawable> => {
       )]
     }
     case "ellipse":
-      return [generator.ellipse(w / 2, h / 2, w, h, optionsOf(item))]
+      return [item.arc === null
+        ? generator.ellipse(w / 2, h / 2, w, h, optionsOf(item))
+        : generator.arc(w / 2, h / 2, w, h, item.arc.start, item.arc.start + item.arc.sweep, true, optionsOf(item))]
     case "line":
     case "arrow": {
       const options = optionsOf(item)
@@ -293,13 +322,13 @@ export const freedrawPath = (item: Item): string => {
     ? item.points.map((p) => [p[0], p[1]])
     : item.points.map((p, i) => [p[0], p[1], item.pressures[i] ?? 0.5])
   const outline = getStroke(input, {
-    simulatePressure: item.simulatePressure,
-    size: item.strokeWidth * 4.25,
-    thinning: 0.6,
+    simulatePressure: item.simulatePressure && !item.evenWidth,
+    size: item.strokeWidth * (item.evenWidth ? 2.8 : 4.25),
+    thinning: item.evenWidth ? 0 : 0.6,
     smoothing: 0.5,
-    streamline: 0.5,
+    streamline: item.streamline,
     easing: (t) => Math.sin((t * Math.PI) / 2),
-    last: item.finished
+    last: true
   })
   if (outline.length === 0) return ""
   const pair = (x: number, y: number): string => `${round(x)},${round(y)}`
@@ -310,6 +339,35 @@ export const freedrawPath = (item: Item): string => {
   })
   d.push(`L ${pair(outline[0]![0]!, outline[0]![1]!)} Z`)
   return d.join(" ")
+}
+
+/** The outline of a sticky note, or of its shadow. */
+export const notePath = (item: Item, shadow: boolean): string => {
+  const { height: h, width: w } = item
+  const amount = Math.min([0, 1.5, 8][Math.min(2, Math.round(item.roughness))]!, Math.min(w, h) * 0.012)
+  const random = new Random(item.seed + (shadow ? 1 : 0))
+  const off = shadow ? 3 : 0
+  const shake = () => (amount === 0 ? 0 : (random.next() * 2 - 1) * amount)
+  const corners = ([[0, 0], [w, 0], [w, h], [0, h]] as const).map(([x, y]): P => [x + off + shake(), y + off + shake()])
+  const radius = item.roundness === null ? 0 : Math.min(Math.min(w, h) * 0.04, 16)
+  const toward = (from: P, to: P): string => {
+    const share = Math.min(1, radius / (distance(from, to) || 1))
+    return `${round(from[0] + (to[0] - from[0]) * share)} ${round(from[1] + (to[1] - from[1]) * share)}`
+  }
+  return corners.map((corner, i) => {
+    const before = corners[(i + 3) % 4]!
+    const after = corners[(i + 1) % 4]!
+    return `${i === 0 ? "M" : "L"} ${toward(corner, before)} Q ${round(corner[0])} ${round(corner[1])} ${toward(corner, after)}`
+  }).join(" ") + " Z"
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+/** The date the editor writes at the bottom of a note. The names of the months are its own, whatever the language. */
+export const noteDate = (item: Item): string => {
+  if (item.created === null || item.width < 75 || item.height < 75) return ""
+  const date = new Date(item.created)
+  const day = `${date.getDate()} ${MONTHS[date.getMonth()]}`
+  return item.width < 112 || date.getFullYear() === new Date().getFullYear() ? day : `${day} ${date.getFullYear()}`
 }
 
 const solve = (p0: number, p1: number, p2: number, p3: number): Array<number> => {

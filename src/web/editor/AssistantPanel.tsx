@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, convertToExcalidrawElements, exportToBlob, exportToSvg } from "@excalidraw/excalidraw"
+import { CaptureUpdateAction, convertToExcalidrawElements, exportScene } from "@excalidraw/excalidraw"
 import type { BinaryFileData } from "@excalidraw/excalidraw/types"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -31,12 +31,10 @@ const Proposal = ({ api, elements, files }: Proposed & { readonly api: Excalidra
   const box = bounds(elements)
   useEffect(() => {
     let on = true
-    void exportToSvg({
-      elements: toExcalidraw(elements) as never,
-      files: Object.fromEntries(files.map((f) => [f.id, f])),
-      exportPadding: MARGIN,
-      skipInliningFonts: true,
-      appState: { exportBackground: false, exportWithDarkMode: theme === "dark" }
+    void exportScene({
+      type: "svg",
+      data: { elements: toExcalidraw(elements) as never, files: Object.fromEntries(files.map((f) => [f.id, f])) },
+      config: { canvasBackgroundColor: false, theme, padding: MARGIN, skipInliningFonts: true }
     }).then((svg: SVGSVGElement) => {
       if (!on) return
       svg.setAttribute("width", "100%")
@@ -95,7 +93,7 @@ const Diagram = ({ api, onShow }: { readonly api: ExcalidrawImperativeAPI; reado
     try {
       const next = await propose(api, prompt.trim(), kind)
       setProposed(next)
-      api.scrollToContent(toExcalidraw(next.elements), { fitToContent: true, animate: true })
+      api.setViewport({ target: toExcalidraw(next.elements), fit: "scale-down" })
     } catch (error) {
       say.error(error)
     } finally {
@@ -177,13 +175,10 @@ const Code = ({ api }: { readonly api: ExcalidrawImperativeAPI }) => {
     if (elements.length === 0) return say("Dessinez d'abord une maquette")
     setBusy(true)
     try {
-      const image = await exportToBlob({
-        elements: toExcalidraw(elements) as never,
-        files: api.getFiles(),
-        mimeType: "image/png",
-        maxWidthOrHeight: 1400,
-        exportPadding: 20,
-        appState: { exportBackground: true, viewBackgroundColor: "#ffffff" }
+      const image = await exportScene({
+        type: "png",
+        data: { elements: toExcalidraw(elements) as never, files: api.getFiles() },
+        config: { canvasBackgroundColor: "#ffffff", maxWidthOrHeight: 1400, padding: 20 }
       })
       const texts = elements.map(textOf).filter((t) => t !== "").join("\n").slice(0, 8000)
       const answer = await run(server.ai.code({ payload: { image: await asDataUrl(image), texts } }))

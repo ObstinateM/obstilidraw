@@ -36,7 +36,7 @@
     "@biomejs/biome": "2.6.12",
     "@effect/tsgo": "0.81.1",
     "@effect/vitest": "4.2.3",
-    "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/excalidraw": "0.18.0-6917251",
     "@excalidraw/mermaid-to-excalidraw": "3.6.0",
     "@playwright/test": "1.66.1",
     "@tanstack/react-query": "5.109.0",

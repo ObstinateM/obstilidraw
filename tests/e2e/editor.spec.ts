@@ -44,6 +44,24 @@ test("two people draw on the same page", async ({ browser }) => {
   await expect.poll(async () => (await elementsOf(bob, id)).length).toBe(2)
 })
 
+test("a shape drawn by hand becomes a clean one", async ({ browser }) => {
+  const page = await as(browser, "Alice Martin")
+  const id = await drawing(page, "A main levée")
+  await page.goto(`/d/${id}`)
+  await ready(page)
+  await page.keyboard.press("Shift+X")
+  const stroke = async (points: ReadonlyArray<readonly [number, number]>) => {
+    await page.mouse.move(...points[0]!)
+    await page.mouse.down()
+    for (const point of points) await page.mouse.move(...point, { steps: 3 })
+    await page.mouse.up()
+  }
+  await stroke([[400, 250], [500, 254], [602, 248], [606, 320], [600, 382], [500, 378], [402, 384], [398, 310], [401, 252]])
+  await expect.poll(async () => (await elementsOf(page, id)).map((e) => e["type"])).toEqual(["rectangle"])
+  await stroke(Array.from({ length: 26 }, (_, i) => [800 + 72 * Math.cos(i / 4), 320 + 70 * Math.sin(i / 4)] as const))
+  await expect.poll(async () => (await elementsOf(page, id)).map((e) => e["type"]).sort()).toEqual(["ellipse", "rectangle"])
+})
+
 test("edits made without a network are sent when it is back", async ({ browser }) => {
   const page = await as(browser, "Alice Martin")
   const id = await drawing(page, "Sans réseau", [box(400, 300)])

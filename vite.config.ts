@@ -19,6 +19,16 @@ const noCdn: Plugin = {
   }
 }
 
+/** Two tools of the editor carry names that nobody would look for in French. */
+const NAMES = [[/autoshape:"Dessiner pour[^"]*"/, 'autoshape:"Reconnaître les formes"'], [/bucketfill:"Remplissage[^"]*"/, 'bucketfill:"Pot de peinture"']] as const
+const clearNames: Plugin = {
+  name: "clear-names",
+  transform(code, id) {
+    if (!id.includes("/locales/fr-FR") || !id.includes("@excalidraw/excalidraw/dist")) return
+    return { code: NAMES.reduce((text, [from, to]) => text.replace(from, to), code), map: null }
+  }
+}
+
 const server = process.env["DEV_API"] ?? "http://localhost:3000"
 
 export default defineConfig({
@@ -34,6 +44,7 @@ export default defineConfig({
   plugins: [
     react(),
     noCdn,
+    clearNames,
     VitePWA({
       registerType: "autoUpdate",
       manifest: {

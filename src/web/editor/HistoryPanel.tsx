@@ -29,7 +29,7 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
     }
   }, [drawingId, version])
   useEffect(() => {
-    api?.scrollToContent(undefined, { fitToContent: true })
+    api?.setViewport({ target: api.getSceneElements(), fit: "scale-down", animation: false })
   }, [api])
   const added = new Set(version.added)
   const changed = new Set(version.changed)
@@ -40,7 +40,7 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
     <div className="over">
       {files === null ? <Loading /> : (
         <Excalidraw
-          excalidrawAPI={onApi}
+          onExcalidrawAPI={onApi}
           langCode="fr-FR"
           theme={theme}
           viewModeEnabled

@@ -222,7 +222,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
     const { height, width } = api.getAppState()
     // A drawing that has to be shrunk needs some air around it.
     const large = target === undefined && all !== null && (all.width > width * 0.85 || all.height > height * 0.7)
-    api.scrollToContent(target, large ? { fitToViewport: true, viewportZoomFactor: 0.85, animate: false } : { fitToContent: true, animate: false })
+    api.setViewport({
+      target: target ?? api.getSceneElements(),
+      animation: false,
+      ...(large ? { fit: "contain" as const, offsets: { top: height * 0.075, bottom: height * 0.075, left: width * 0.075, right: width * 0.075 } } : { fit: "scale-down" as const })
+    })
     if (target !== undefined) api.updateScene({ appState: { selectedElementIds: { [target.id]: true } } })
   }, [api, element])
 
@@ -339,10 +343,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
       )}
       <main ref={ref} className="canvas" aria-label={`Dessin ${title}`}>
         <Excalidraw
-          excalidrawAPI={onApi}
+          onExcalidrawAPI={onApi}
           langCode="fr-FR"
           name={title}
           theme={theme}
+          onThemeChange={(next) => setTheme(next === "dark" ? "dark" : "light")}
           initialData={() => ({
             elements: toExcalidraw(alive(drawing.elements)),
             appState: { viewBackgroundColor: "#ffffff", ...(drawing.appState as Partial<AppState>), currentItemFontFamily: 5 },
@@ -382,7 +387,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
             <MainMenu.DefaultItems.Help />
             {editable && <MainMenu.DefaultItems.ClearCanvas />}
             <MainMenu.Separator />
-            <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} onSelect={setTheme} />
+            <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} />
             {editable && <MainMenu.DefaultItems.ChangeCanvasBackground />}
           </MainMenu>
         </Excalidraw>

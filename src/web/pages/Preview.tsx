@@ -12,13 +12,12 @@ export const repaired = async (elements: Raw): Promise<ReadonlyArray<Element>> =
 }
 
 const draw = async (elements: Raw, dark: boolean): Promise<string> => {
-  const { exportToSvg } = await import("@excalidraw/excalidraw")
+  const { exportScene } = await import("@excalidraw/excalidraw")
   await loadFonts()
-  const svg = await exportToSvg({
-    elements: toExcalidraw(await repaired(elements)),
-    appState: { exportBackground: false, exportWithDarkMode: dark },
-    files: null,
-    exportPadding: 6
+  const svg = await exportScene({
+    type: "svg",
+    data: { elements: toExcalidraw(await repaired(elements)) as never, files: null },
+    config: { canvasBackgroundColor: false, theme: dark ? "dark" : "light", padding: 6 }
   })
   // Shapes come from other people: inside an image, nothing they contain can run or link anywhere.
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.outerHTML)}`

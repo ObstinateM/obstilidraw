@@ -604,7 +604,7 @@ export const applyChanges = (
   return Result.succeed({ elements: Array.from(sheet.touched, (id) => sheet.all.get(id)!), edges: madeEdges, texts: madeTexts })
 }
 
-const TYPES = ["rectangle", "ellipse", "diamond", "arrow", "line", "freedraw", "text", "image", "frame", "magicframe", "embeddable", "iframe"]
+const TYPES = ["rectangle", "stickynote", "ellipse", "diamond", "arrow", "line", "freedraw", "text", "image", "frame", "magicframe", "embeddable", "iframe"]
 
 /** Raw elements from a model: known ids are patched, new ones completed. */
 export const applyRaw = (

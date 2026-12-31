@@ -20,19 +20,17 @@ const loadTextFonts = async (content: ReadonlyArray<Element>) => {
   await loadFonts()
   const texts = content.filter((e) => e.type === "text")
   if (texts.length === 0) return
-  const { exportToCanvas } = await import("@excalidraw/excalidraw")
-  await exportToCanvas({ elements: toExcalidraw(texts), files: null, maxWidthOrHeight: 1 })
+  const { exportScene } = await import("@excalidraw/excalidraw")
+  await exportScene({ type: "canvas", data: { elements: toExcalidraw(texts) as never, files: null }, config: { maxWidthOrHeight: 1, padding: 0 } })
 }
 
 const draw = async (content: ReadonlyArray<Element>, box: Box, scene: Scene): Promise<SVGSVGElement> => {
-  const { exportToSvg } = await import("@excalidraw/excalidraw")
+  const { exportScene } = await import("@excalidraw/excalidraw")
   await loadTextFonts(content)
-  const svg = await exportToSvg({
-    elements: toExcalidraw(content),
-    appState: { exportBackground: false, viewBackgroundColor: scene.background },
-    files: scene.files,
-    exportingFrame: cropTo(box),
-    skipInliningFonts: true
+  const svg = await exportScene({
+    type: "svg",
+    data: { elements: toExcalidraw(content) as never, files: scene.files },
+    config: { canvasBackgroundColor: false, exportingFrame: cropTo(box) as never, padding: 0, skipInliningFonts: true }
   })
   svg.removeAttribute("width")
   svg.removeAttribute("height")
@@ -84,15 +82,11 @@ export const photo = async (
   scene: Scene,
   options: { readonly type: "image/png" | "image/jpeg"; readonly width: number; readonly height: number }
 ): Promise<Blob> => {
-  const { exportToBlob } = await import("@excalidraw/excalidraw")
+  const { exportScene } = await import("@excalidraw/excalidraw")
   const scale = Math.min(options.width / slide.box.width, options.height / slide.box.height)
-  return exportToBlob({
-    elements: toExcalidraw(contentOf(slide, scene.elements)),
-    appState: { exportBackground: true, viewBackgroundColor: scene.background },
-    files: scene.files,
-    exportingFrame: cropTo(slide.box),
-    getDimensions: (width: number, height: number) => ({ width: width * scale, height: height * scale, scale }),
-    mimeType: options.type,
-    ...(options.type === "image/jpeg" ? { quality: 0.95 } : {})
-  })
+  const data = { elements: toExcalidraw(contentOf(slide, scene.elements)) as never, files: scene.files }
+  const config = { canvasBackgroundColor: scene.background, exportingFrame: cropTo(slide.box) as never, padding: 0, scale }
+  return options.type === "image/jpeg"
+    ? exportScene({ type: "jpeg", data, config: { ...config, quality: 0.95 } })
+    : exportScene({ type: "png", data, config })
 }
