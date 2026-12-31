@@ -56,6 +56,13 @@
 .speaker-people { display: flex; align-items: center; gap: var(--s3); }
 .speaker-hand { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); color: var(--danger); font-weight: 600; }
 
+/* The window shared in a call: the slide as large as it fits, and nothing else once the mouse rests */
+.screen { position: fixed; inset: 0; display: grid; place-items: center; container-type: size; }
+.screen .slide { width: min(100cqw, 100cqh * 16 / 9); }
+.screen > .btn { position: absolute; right: var(--s4); bottom: var(--s4); box-shadow: var(--shadow); transition: opacity var(--normal); }
+.screen.idle { cursor: none; }
+.screen.idle > .btn:not(:focus-visible) { opacity: 0; }
+
 .follow { position: relative; height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
 .follow > header { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); }
 .follow > header h1 { flex: 1; min-width: 0; font-size: var(--text-4); }
@@ -95,5 +102,6 @@
   .slides { flex-direction: row; overflow-x: auto; padding-bottom: var(--s2); }
   .slides li { flex: 0 0 170px; }
   .speaker > header { padding: var(--s2) var(--s4); }
+  .speaker-screen { display: none; }
   .speaker > main { padding: var(--s4); }
 }

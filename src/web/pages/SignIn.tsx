@@ -4,7 +4,7 @@ import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import type { Role } from "../../shared/Domain.ts"
 import { api, ApiError, raw, run } from "../api.ts"
 import { date } from "../format.ts"
-import { named, quoted, t } from "../i18n.ts"
+import { heard, named, quoted, t } from "../i18n.ts"
 import { Icon, Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
 import { Button, Field, Loading, Notice } from "../ui.tsx"
@@ -110,7 +110,7 @@ export const SignInPage = () => {
       <Frame foot={t("Instance {name}", { name: instance.name })}>
         <h1>{t("Welcome. Create the first account: it will be the admin of this instance.")}</h1>
         <PasswordForm action="/auth/setup" fields={[NAME, EMAIL, NEW_PASSWORD]} send={t("Create my account")} to={path} />
-        {instance.loginLabel !== null && <Continue href={`/auth/login?to=${encodeURIComponent(path)}`} label={named(instance.loginLabel)} />}
+        {instance.loginLabel !== null && <Continue href={`/auth/login?to=${encodeURIComponent(path)}`} label={heard(instance.loginLabel)} />}
       </Frame>
     )
   }
@@ -127,7 +127,7 @@ export const SignInPage = () => {
           <p className="muted small">{t("Forgot your password? Ask an admin for a link.")}</p>
         </>
       )}
-      {instance?.loginLabel != null && <Continue href={`/auth/login?to=${encodeURIComponent(path)}`} label={named(instance.loginLabel)} />}
+      {instance?.loginLabel != null && <Continue href={`/auth/login?to=${encodeURIComponent(path)}`} label={heard(instance.loginLabel)} />}
     </Frame>
   )
 }
@@ -207,7 +207,7 @@ export const InvitationPage = () => {
           <Button onClick={() => setMember(!member)}>{member ? t("I do not have an account yet") : t("I already have an account")}</Button>
         </>
       )}
-      {instance?.loginLabel != null && <Continue href={`/auth/login?invite=${encodeURIComponent(token)}`} label={named(instance.loginLabel)} />}
+      {instance?.loginLabel != null && <Continue href={`/auth/login?invite=${encodeURIComponent(token)}`} label={heard(instance.loginLabel)} />}
     </Frame>
   )
 }

@@ -85,6 +85,7 @@ The interface is in English and in French. It follows the browser, and the menu 
 ### Present
 
 - Frames become slides, with private notes, a timer and a laser pointer.
+- For a call in Meet, Teams or Zoom, a separate window holds the slide alone. Share that window: your notes stay on your side.
 - The audience follows live from their own phone, raises a hand or leaves a comment.
 - Export to PDF and PowerPoint.
 
@@ -134,7 +135,7 @@ Choose before you start: files are not moved from one to the other.
 | `OIDC_ISSUER` | none | Exactly as the provider writes it, final slash included |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | |
 | `PASSWORD_LOGIN` | `false` with single sign-on | `true` keeps accounts with a password next to it |
-| `OIDC_LABEL` | `Continue with SSO` | Text of the button |
+| `OIDC_LABEL` | `Continue with SSO` | Text of the button. `Continue with <name>` is translated |
 | `OIDC_OPEN` | `false` | Let in anybody the provider accepts, without an invitation |
 | `OIDC_DEFAULT_ROLE` | `edit` | Their role: `edit` or `read` |
 | `OIDC_ADMIN_GROUP`, `OIDC_EDITOR_GROUP`, `OIDC_READER_GROUP` | none | Members get in with this role, without an invitation |

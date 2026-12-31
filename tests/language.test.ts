@@ -23,7 +23,9 @@ describe("the two languages", () => {
   })
   it("keep no sentence that nobody says", () => {
     const code = files.map((f) => f.text).join("\n")
-    const unused = [...Object.keys(FRENCH), ...Object.keys(SERVER)].filter((key) => !code.includes(JSON.stringify(key)))
+    const unused = [...Object.keys(FRENCH), ...Object.keys(SERVER)]
+      // The only one an admin writes: the label of the sign-in button.
+      .filter((key) => key !== "Continue with {name}" && !code.includes(JSON.stringify(key)))
     assert.deepStrictEqual(unused, [])
   })
   it("leave no French in the code", () => {

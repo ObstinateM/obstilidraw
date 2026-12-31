@@ -74,7 +74,8 @@ const routes = root.addChildren([
     }),
     createRoute({ getParentRoute: () => signedIn, path: "/d/$id/present", component: lazyRouteComponent(() => import("./present/PreparePage.tsx"), "PreparePage") }),
     createRoute({ getParentRoute: () => signedIn, path: "/d/$id/live", component: lazyRouteComponent(() => import("./present/SpeakerPage.tsx"), "SpeakerPage") }),
-    createRoute({ getParentRoute: () => signedIn, path: "/d/$id/follow", component: lazyRouteComponent(() => import("./present/FollowPage.tsx"), "FollowPage") })
+    createRoute({ getParentRoute: () => signedIn, path: "/d/$id/follow", component: lazyRouteComponent(() => import("./present/FollowPage.tsx"), "FollowPage") }),
+    createRoute({ getParentRoute: () => signedIn, path: "/d/$id/screen", component: lazyRouteComponent(() => import("./present/ScreenPage.tsx"), "ScreenPage") })
   ]),
   createRoute({
     getParentRoute: () => root,

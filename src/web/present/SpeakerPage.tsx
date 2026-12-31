@@ -6,12 +6,13 @@ import { plural, t } from "../i18n.ts"
 import { type Session, useSession } from "../editor/session.ts"
 import { Icon } from "../icons.tsx"
 import { useTitle } from "../pages/parts.tsx"
-import { Avatars, Button, copyText, Empty, LinkButton, Loading, useSay } from "../ui.tsx"
+import { Avatars, Button, copyText, Empty, LinkButton, Loading, tip, useSay } from "../ui.tsx"
 import { type SlideView, slidesOf } from "./deck.ts"
 import { Open, type Opened, useScene } from "./Open.tsx"
 import { followAddress, usePublicLink } from "./PublicAccess.tsx"
 import { useAwake } from "./screen.ts"
 import { type Show, Slide, useShow } from "./Slide.tsx"
+import { useWire } from "./wire.ts"
 
 const route = getRouteApi("/signed-in/d/$id/live")
 
@@ -120,6 +121,31 @@ const usePointer = (session: Session, on: boolean) => {
   return { dot, point }
 }
 
+/** The window with the slide alone, that people share in a call. It opens 16:9, like the slides. */
+const useScreen = (id: string) => {
+  const [screen, setScreen] = useState<Window | null>(null)
+  useEffect(() => {
+    if (screen === null) return
+    const timer = setInterval(() => {
+      if (screen.closed) setScreen(null)
+    }, 500)
+    return () => clearInterval(timer)
+  }, [screen])
+  return {
+    open: screen !== null,
+    toggle: (): boolean => {
+      if (screen !== null && !screen.closed) {
+        screen.close()
+        setScreen(null)
+        return true
+      }
+      const made = window.open(`/d/${id}/screen`, `obstilidraw-screen-${id}`, "popup,width=1280,height=720")
+      setScreen(made)
+      return made !== null
+    }
+  }
+}
+
 const Timer = ({ since }: { readonly since: number | null }) => {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -145,6 +171,7 @@ const Speaker = ({ drawing, session }: Opened) => {
   const [at, setAt] = useState({ id: slides[0]!.id, index: 0 })
   const [pointing, setPointing] = useState(false)
   const pointer = usePointer(session, pointing)
+  const screen = useScreen(id)
   const navigate = useNavigate()
   const say = useSay()
   const { link, open } = usePublicLink(id, true)
@@ -165,21 +192,27 @@ const Speaker = ({ drawing, session }: Opened) => {
     if (floor.startedAt !== null) session.send({ _tag: "LiveSlide", slide: index, title: slide.title.slice(0, 200), view: { x, y, width, height } })
   }, [session, floor.startedAt, index, slide.title, x, y, width, height])
 
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
-    // Space on a button presses that button.
-    if (e.key === " " && e.target instanceof Element && e.target.closest("button, a") !== null) return
-    const act = {
+  /** What a key does here, or in the window shared in a call. */
+  const actOf = (key: string) =>
+    ({
       ArrowRight: () => go(index + 1), ArrowDown: () => go(index + 1), PageDown: () => go(index + 1), " ": () => go(index + 1),
       ArrowLeft: () => go(index - 1), ArrowUp: () => go(index - 1), PageUp: () => go(index - 1),
       Home: () => go(0), End: () => go(slides.length - 1),
       p: () => setPointing(!pointing), P: () => setPointing(!pointing)
-    }[e.key]
+    })[key]
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    // Space on a button presses that button.
+    if (e.key === " " && e.target instanceof Element && e.target.closest("button, a") !== null) return
+    const act = actOf(e.key)
     if (act === undefined) return
     e.preventDefault()
     act()
   })
   const active = floor.blocked === null
+  const tell = useWire(id, (word) => {
+    if (active && word !== "end") actOf(word.key)?.()
+  })
   useEffect(() => {
     if (!active) return
     const listen = (e: KeyboardEvent) => onKey(e)
@@ -223,11 +256,23 @@ const Speaker = ({ drawing, session }: Opened) => {
         <h1 className="clip">{drawing.title}</h1>
         <Timer since={floor.since} />
         <Button icon="select" aria-pressed={pointing} aria-keyshortcuts="P" className={pointing ? "on" : ""} onClick={() => setPointing(!pointing)}>{t("Pointer")}</Button>
+        <Button
+          icon="play"
+          aria-pressed={screen.open}
+          className={`speaker-screen ${screen.open ? "on" : ""}`}
+          {...tip(t("The slide alone, in a window"), t("Share this window in Meet, Teams or Zoom: your notes stay here."))}
+          onClick={() => {
+            if (!screen.toggle()) say.error(new Error(t("The browser blocked the window. Allow pop-ups for this site, then try again.")))
+          }}
+        >
+          {t("Window to share")}
+        </Button>
         <Button icon="link" onClick={() => void copy()}>{t("Copy the link")}</Button>
         <Button
           kind="danger"
           icon="close"
           onClick={() => {
+            tell("end")
             floor.leave()
             void navigate({ to: "/d/$id/present", params: { id } })
           }}

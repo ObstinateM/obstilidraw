@@ -36,7 +36,7 @@ const PATIENCE = 4_000
  * The presentation to show. When it stops, the last slide stays up for a
  * moment: a presenter who lost the connection comes back within seconds.
  */
-const useLive = (session: Session) => {
+export const useLive = (session: Session) => {
   const { live, status } = useSession(session)
   const joined = status === "saved" || status === "saving"
   const [last, setLast] = useState<Live | null>(null)

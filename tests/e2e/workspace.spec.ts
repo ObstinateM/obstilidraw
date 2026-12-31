@@ -76,6 +76,40 @@ test("a presentation: slides, live, a guest who raises a hand", async ({ browser
   await expect(alice.getByText(/Nadia/).first()).toBeVisible()
 })
 
+test("a window with the slide alone, to share in a call", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Visio", [frame("v1", 0, "Un"), text(60, 60, "Bonjour"), frame("v2", 900, "Deux"), box(1000, 100)])
+  await call(alice, "PUT", `/drawings/${id}/deck`, { slides: [{ frameId: "v1", notes: "Ne pas montrer" }, { frameId: "v2", notes: "" }], followView: true, animate: true })
+  await alice.goto(`/d/${id}/live`)
+  await expect(alice.getByText("Ne pas montrer")).toBeVisible()
+  const share = alice.getByRole("button", { name: "Fenêtre à partager" })
+  await share.hover()
+  await expect(alice.getByText("Partagez cette fenêtre dans Meet, Teams ou Zoom : vos notes restent ici.")).toBeVisible()
+  const opened = alice.waitForEvent("popup")
+  await share.click()
+  const screen = await opened
+  await expect(share).toHaveAttribute("aria-pressed", "true")
+  await expect(screen.getByRole("img", { name: "Un" })).toBeVisible()
+  await expect(screen).toHaveTitle(/^Visio/)
+  await expect(screen.getByText("Ne pas montrer")).toHaveCount(0)
+  // It is not somebody who follows.
+  await expect(alice.getByText("Personne ne suit pour l'instant")).toBeVisible()
+
+  await alice.keyboard.press("ArrowRight")
+  await expect(screen.getByRole("img", { name: "Deux" })).toBeVisible()
+  // The keys also work in the shared window.
+  await screen.keyboard.press("ArrowLeft")
+  await expect(alice.getByText("1 sur 2")).toBeVisible()
+  await expect(screen.getByRole("img", { name: "Un" })).toBeVisible()
+  await alice.reload()
+  await expect(alice.getByText("1 sur 2")).toBeVisible()
+  await expect(screen.getByRole("img", { name: "Un" })).toBeVisible()
+
+  const closed = screen.waitForEvent("close")
+  await alice.getByRole("button", { name: "Terminer" }).click()
+  await closed
+})
+
 test("the workspace opens without a network", async ({ browser }) => {
   const alice = await as(browser, "Alice Martin")
   const id = await drawing(alice, "Hors ligne", [box(0, 0)])

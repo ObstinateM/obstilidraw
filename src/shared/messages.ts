@@ -11,6 +11,7 @@ export const NAMES = {
   "Deleted account": "Compte supprimé",
   "Guest": "Invité",
   "Continue with SSO": "Continuer avec le SSO",
+  "Continue with {name}": "Continuer avec {name}",
   "Folder {path}": "Dossier {path}",
   "S3, bucket {name}": "S3, compartiment {name}"
 } as const satisfies Readonly<Record<string, string>>
