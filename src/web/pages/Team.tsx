@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
 import type { Invite, Role } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
-import { ago, capital, plural } from "../format.ts"
+import { ago, capital } from "../format.ts"
+import { named, plural, rich, t } from "../i18n.ts"
 import { collections, presence, useMe } from "../queries.ts"
 import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
@@ -12,24 +13,25 @@ const ROLE_OPTIONS: ReadonlyArray<readonly [Role, string]> = [["admin", ROLES.ad
 const asRole = (value: string): Role => ROLE_OPTIONS.find(([role]) => role === value)?.[0] ?? "read"
 
 const InviteLink = ({ invite, onClose }: { readonly invite: Invite; readonly onClose: () => void }) => (
-  <Dialog title={`Invitation pour ${invite.email}`} onClose={onClose} width={520}>
+  <Dialog title={t("Invitation for {email}", { email: invite.email })} onClose={onClose} width={520}>
     <div className="dialog-body">
       <p>
-        <strong>Obstilidraw n'envoie pas d'e-mail.</strong> Copiez ce lien et transmettez-le vous-même : il est valable 7 jours et sert une seule fois.
+        <strong>{t("Obstilidraw does not send e-mail.")}</strong>{" "}
+        {t("Copy this link and send it yourself: it is valid for 7 days and works once.")}
       </p>
-      <CopyField label="Lien d'invitation" value={invite.url ?? ""} done="Lien copié" />
-      <p className="muted small">Ce lien ne sera plus affiché ensuite. Si vous le perdez, « Nouveau lien » en crée un autre.</p>
-      <div className="dialog-actions"><Button onClick={onClose}>Fermer</Button></div>
+      <CopyField label={t("Invitation link")} value={invite.url ?? ""} done={t("Link copied")} />
+      <p className="muted small">{t("This link will not be shown again. If you lose it, “New link” makes another one.")}</p>
+      <div className="dialog-actions"><Button onClick={onClose}>{t("Close")}</Button></div>
     </div>
   </Dialog>
 )
 
 const ResetLink = ({ name, onClose, url }: { readonly name: string; readonly onClose: () => void; readonly url: string }) => (
-  <Dialog title={`Nouveau mot de passe pour ${name}`} onClose={onClose} width={520}>
+  <Dialog title={t("New password for {name}", { name })} onClose={onClose} width={520}>
     <div className="dialog-body">
-      <p>Transmettez ce lien vous-même : il permet de choisir un nouveau mot de passe pendant 24 heures, une seule fois. L'ancien marche encore d'ici là.</p>
-      <CopyField label="Lien" value={url} done="Lien copié" />
-      <div className="dialog-actions"><Button onClick={onClose}>Fermer</Button></div>
+      <p>{t("Send this link yourself: it lets them choose a new password within 24 hours, once. The old one still works until then.")}</p>
+      <CopyField label={t("Link")} value={url} done={t("Link copied")} />
+      <div className="dialog-actions"><Button onClick={onClose}>{t("Close")}</Button></div>
     </div>
   </Dialog>
 )
@@ -45,25 +47,25 @@ const NewInvite = ({ onClose, onMade }: { readonly onClose: () => void; readonly
     onMade
   )
   return (
-    <Dialog title="Inviter une personne" onClose={onClose}>
+    <Dialog title={t("Invite someone")} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           create.mutate()
         }}
       >
-        <Field label="Adresse e-mail" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        <SelectField label="Rôle" value={role} options={ROLE_OPTIONS} onPick={(v) => setRole(asRole(v))} />
+        <Field label={t("E-mail address")} type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        <SelectField label={t("Role")} value={role} options={ROLE_OPTIONS} onPick={(v) => setRole(asRole(v))} />
         <SelectField
-          label="Collection à lui ouvrir"
-          hint="Les collections ouvertes à toute l'équipe lui seront accessibles dans tous les cas."
+          label={t("Collection to open to them")}
+          hint={t("They can open the collections of the whole team in any case.")}
           value={collectionId}
-          options={[["", "Aucune en particulier"], ...(all.data ?? []).filter((c) => !c.personal).map((c) => [c.id, c.name] as const)]}
+          options={[["", t("None in particular")], ...(all.data ?? []).filter((c) => !c.personal).map((c) => [c.id, c.name] as const)]}
           onPick={setCollectionId}
         />
         <div className="dialog-actions">
-          <Button onClick={onClose}>Annuler</Button>
-          <Button type="submit" kind="primary" busy={create.isPending}>Créer le lien</Button>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button type="submit" kind="primary" busy={create.isPending}>{t("Create the link")}</Button>
         </div>
       </form>
     </Dialog>
@@ -72,8 +74,8 @@ const NewInvite = ({ onClose, onMade }: { readonly onClose: () => void; readonly
 
 const expiry = (invite: Invite): string => {
   const hours = (invite.expiresAt.getTime() - Date.now()) / 3_600_000
-  if (hours <= 0) return "lien expiré"
-  return hours < 24 ? "expire dans moins d'un jour" : `expire dans ${plural(Math.round(hours / 24), "jour")}`
+  if (hours <= 0) return t("link expired")
+  return hours < 24 ? t("expires in less than a day") : plural(Math.round(hours / 24), "expires in {n} day", "expires in {n} days")
 }
 
 const Pending = ({ onLink }: { readonly onLink: (invite: Invite) => void }) => {
@@ -82,20 +84,22 @@ const Pending = ({ onLink }: { readonly onLink: (invite: Invite) => void }) => {
   const cancel = useChange((id: string) => run(api.people.cancelInvite({ params: { id } })), ["invites"])
   return (
     <section className="pending" aria-labelledby="pending">
-      <h2 id="pending">Invitations en attente</h2>
+      <h2 id="pending">{t("Pending invitations")}</h2>
       {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />)}
-      {all.data?.length === 0 && <p className="muted">Aucune invitation en attente.</p>}
+      {all.data?.length === 0 && <p className="muted">{t("No pending invitations.")}</p>}
       <ul className="list">
         {all.data?.map((i) => (
           <li key={i.id}>
             <div className="grow">
               <strong className="clip">{i.email}</strong>
               <div className="muted small">
-                {ROLES[i.role]}{i.target === null ? "" : `, accès à ${i.target}`}, {expiry(i)}
+                {i.target === null
+                  ? t("{role}, {expiry}", { role: ROLES[i.role], expiry: expiry(i) })
+                  : t("{role}, access to {target}, {expiry}", { role: ROLES[i.role], target: named(i.target), expiry: expiry(i) })}
               </div>
             </div>
-            <Button busy={renew.isPending && renew.variables === i.id} onClick={() => renew.mutate(i.id)}>Nouveau lien</Button>
-            <Button kind="danger" busy={cancel.isPending && cancel.variables === i.id} onClick={() => cancel.mutate(i.id)}>Annuler</Button>
+            <Button busy={renew.isPending && renew.variables === i.id} onClick={() => renew.mutate(i.id)}>{t("New link")}</Button>
+            <Button kind="danger" busy={cancel.isPending && cancel.variables === i.id} onClick={() => cancel.mutate(i.id)}>{t("Cancel")}</Button>
           </li>
         ))}
       </ul>
@@ -105,10 +109,14 @@ const Pending = ({ onLink }: { readonly onLink: (invite: Invite) => void }) => {
 
 const Roles = () => (
   <section className="box roles">
-    <h2>Ce que permet chaque rôle</h2>
-    <p><strong>Lecture</strong> : voir, commenter, suivre une présentation.</p>
-    <p><strong>Édition</strong> : dessiner, partager, restaurer une version.</p>
-    <p><strong>Admin</strong> : gérer les personnes, les clés, les sauvegardes et toutes les collections de l'équipe. Les brouillons des autres restent privés.</p>
+    <h2>{t("What each role can do")}</h2>
+    <p>{rich("{role}: view, comment, follow a presentation.", { role: <strong>{ROLES.read}</strong> })}</p>
+    <p>{rich("{role}: draw, share, restore a version.", { role: <strong>{ROLES.edit}</strong> })}</p>
+    <p>
+      {rich("{role}: manage people, keys, backups and every collection of the team. The drafts of others stay private.", {
+        role: <strong>{ROLES.admin}</strong>
+      })}
+    </p>
   </section>
 )
 
@@ -129,15 +137,17 @@ const People = ({ children }: { readonly children: ReactNode }) => {
       run(api.people.updateUser({ params: { id }, payload: { role: payload.role, disabled: payload.disabled } })),
     ["users", "people", "collections"],
     (_, { disabled, name, role }) =>
-      say(role !== undefined ? `${name} : rôle ${ROLES[role]}` : disabled === true ? `Le compte de ${name} est désactivé` : `Le compte de ${name} est réactivé`)
+      say(role !== undefined
+        ? t("{name}: role {role}", { name, role: ROLES[role] })
+        : disabled === true ? t("The account of {name} is disabled", { name }) : t("The account of {name} is enabled again", { name }))
   )
   if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />
   return (
     <>
     {link !== null && <ResetLink {...link} onClose={() => setLink(null)} />}
     <Table
-      label="Personnes de l'équipe"
-      columns={[["Personne", 34], ["Rôle", 18], ["Collections", 26], ["Dernière visite", 16], ["", 6]]}
+      label={t("People in the team")}
+      columns={[[t("Person"), 34], [t("Role"), 18], ["Collections", 26], [t("Last visit"), 16], ["", 6]]}
       rows={all.data.map((u) => ({
         key: u.id,
         faded: u.disabled,
@@ -145,32 +155,32 @@ const People = ({ children }: { readonly children: ReactNode }) => {
           <span key="who" className="person who">
             <Avatar person={u} size={34} live={online.has(u.id)} named />
             <span className="grow">
-              <span className="row">{u.name}{u.disabled && <Tag tone="neutral">Désactivé</Tag>}</span>
+              <span className="row">{u.name}{u.disabled && <Tag tone="neutral">{t("Disabled")}</Tag>}</span>
               <span className="muted small">{u.email}</span>
             </span>
           </span>,
           <Select
             key="role"
-            label={`Rôle de ${u.name}`}
+            label={t("Role of {name}", { name: u.name })}
             value={u.role}
             options={ROLE_OPTIONS}
             disabled={u.id === me.id || change.isPending}
-            title={u.id === me.id ? "Seul un autre admin peut changer votre rôle" : undefined}
+            title={u.id === me.id ? t("Only another admin can change your role") : undefined}
             onPick={(role) => change.mutate({ id: u.id, name: u.name, role: asRole(role) })}
           />,
-          u.role === "admin" ? "Toutes" : u.collections.length === 0 ? "Aucune" : u.collections.join(", "),
-          online.has(u.id) ? "En ligne" : u.lastSeenAt === null ? "Jamais" : capital(ago(u.lastSeenAt)),
+          u.role === "admin" ? t("All") : u.collections.length === 0 ? t("None") : u.collections.map(named).join(", "),
+          online.has(u.id) ? t("Online") : u.lastSeenAt === null ? t("Never") : capital(ago(u.lastSeenAt)),
           u.id !== me.id && (
             <Menu
               key="menu"
-              label={`Actions sur le compte de ${u.name}`}
+              label={t("Actions on the account of {name}", { name: u.name })}
               items={[
                 ...(instance.passwords && !u.disabled
-                  ? [{ label: "Nouveau mot de passe", icon: "link" as const, onPick: () => reset.mutate({ id: u.id, name: u.name }) }]
+                  ? [{ label: t("New password"), icon: "link" as const, onPick: () => reset.mutate({ id: u.id, name: u.name }) }]
                   : []),
                 u.disabled
-                  ? { label: "Réactiver le compte", icon: "check", onPick: () => change.mutate({ id: u.id, name: u.name, disabled: false }) }
-                  : { label: "Désactiver le compte", icon: "lock", danger: true, onPick: () => change.mutate({ id: u.id, name: u.name, disabled: true }) }
+                  ? { label: t("Enable the account"), icon: "check", onPick: () => change.mutate({ id: u.id, name: u.name, disabled: false }) }
+                  : { label: t("Disable the account"), icon: "lock", danger: true, onPick: () => change.mutate({ id: u.id, name: u.name, disabled: true }) }
               ]}
             />
           )
@@ -186,11 +196,11 @@ export const TeamPage = () => {
   const { user } = useMe()
   const [inviting, setInviting] = useState(false)
   const [link, setLink] = useState<Invite | null>(null)
-  if (user.role !== "admin") return <Empty title="Cette page est réservée aux admins" />
+  if (user.role !== "admin") return <Empty title={t("This page is for admins only")} />
   return (
     <main className="main narrow">
-      <PageHead title="Équipe" echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Inviter</Button>}>
-        Le rôle vaut pour toute l'instance. Chaque collection peut ensuite ouvrir ou fermer ses droits.
+      <PageHead title={t("Team")} echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>{t("Invite")}</Button>}>
+        {t("The role applies to the whole instance. Each collection can then open or restrict its own access.")}
       </PageHead>
       <People>
         <div className="columns team-foot">

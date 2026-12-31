@@ -35,7 +35,7 @@ describe("signing in", () => {
     assert.strictEqual((await alice.call("GET", "/me")).body.user.role, "admin")
     assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "edit")
     const david = server.browser()
-    assert.include(await david.signIn("david"), "refus=invitation")
+    assert.include(await david.signIn("david"), "refused=invitation")
     assert.isNull((await david.call("GET", "/me")).body.user)
   })
   it("only sends people back to its own pages", async () => {
@@ -43,7 +43,7 @@ describe("signing in", () => {
       const landing = await alice.signIn("alice", `/auth/login?to=${encodeURIComponent(to)}`)
       assert.strictEqual(new URL(landing, server.base).origin, server.base, to)
     }
-    assert.match(await alice.signIn("alice", "/auth/login?to=/corbeille"), /\/corbeille$/)
+    assert.match(await alice.signIn("alice", "/auth/login?to=/trash"), /\/trash$/)
   })
   it("refuses a callback this browser did not ask for", async () => {
     const other = server.browser()
@@ -288,7 +288,7 @@ describe("the identity provider", () => {
     await ok(alice.call("POST", "/invites", { email: "david@example.com", role: "edit" }))
     claims.david = { email_verified: false }
     const david = server.browser()
-    assert.include(await david.signIn("david"), "refus=unverified")
+    assert.include(await david.signIn("david"), "refused=unverified")
     // Nor does it move an account to one.
     claims.bob = { email_verified: false, email: "patron@example.com" }
     await server.browser().signIn("bob")

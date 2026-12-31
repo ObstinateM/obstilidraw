@@ -19,7 +19,7 @@ test("text to diagram: a proposal, kept or not", async ({ browser }) => {
 
   await alice.getByRole("button", { name: "Garder", exact: true }).click()
   await expect.poll(async () => (await elementsOf(alice, id)).map((e) => e["text"]).filter(Boolean).sort())
-    .toEqual(["Demande", "Disponible ?", "File d'attente", "Prêt", "non", "oui"])
+    .toEqual(["Available?", "Loan", "Request", "Waiting list", "no", "yes"])
   await expect(alice.locator(".proposal")).toHaveCount(0)
 })
 

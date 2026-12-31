@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, Invalid, NotFound } from "../../shared/Api.ts"
 import type { Person, User } from "../../shared/Domain.ts"
+import { says } from "../../shared/messages.ts"
 import { Access } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireAdmin, requireUser } from "../Identity.ts"
@@ -53,10 +54,10 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
     }, Effect.catchTag("SqlError", Effect.die)),
     updateUser: Effect.fn(function*({ params, payload }) {
       const me = yield* requireAdmin
-      if (me.id === params.id) return yield* new Invalid({ message: "Demandez à un autre admin de changer votre propre compte" })
+      if (me.id === params.id) return yield* new Invalid({ message: says("Ask another admin to change your own account") })
       const rows = yield* sql`UPDATE users SET role = coalesce(${payload.role ?? null}, role), role_from_group = role_from_group AND ${payload.role === undefined}, disabled = coalesce(${payload.disabled ?? null}, disabled)
         WHERE id = ${params.id} RETURNING id`
-      if (rows.length === 0) return yield* new NotFound({ message: "Ce compte n'existe pas" })
+      if (rows.length === 0) return yield* new NotFound({ message: says("This account does not exist") })
       if (payload.disabled === true) yield* sql`DELETE FROM sessions WHERE user_id = ${params.id}`
       const online = yield* rooms.online
       yield* Effect.forEach(online, ([id, peers]) => peers.some((p) => p.userId === params.id) ? rooms.recheck(id) : Effect.void, { discard: true })
@@ -67,7 +68,7 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
       const me = yield* requireAdmin
       if (payload.collectionId !== undefined) {
         const rows = yield* sql`SELECT 1 FROM collections WHERE id = ${payload.collectionId} AND personal_of IS NULL`
-        if (rows.length === 0) return yield* new NotFound({ message: "Cette collection n'existe pas" })
+        if (rows.length === 0) return yield* new NotFound({ message: says("This collection does not exist") })
       }
       return yield* invites.create({
         email: payload.email,
@@ -81,7 +82,7 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
     cancelInvite: ({ params }) => Effect.andThen(requireAdmin, invites.cancel(params.id)),
     showInvite: Effect.fn(function*({ params }) {
       const row = yield* invites.show(params.token)
-      return { from: row.from ?? "Un admin", email: row.email, target: row.target, drawings: row.drawings, role: row.role, expiresAt: row.expiresAt }
+      return { from: row.from ?? says("An admin"), email: row.email, target: row.target, drawings: row.drawings, role: row.role, expiresAt: row.expiresAt }
     })
   })
 })).pipe(Layer.provide([Access.layer, DbLayer, Invites.layer, Passwords.layer, Rooms.layer]))

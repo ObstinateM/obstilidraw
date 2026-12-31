@@ -94,7 +94,7 @@ layer(App, { timeout: 60_000 })("Archive", (it) => {
       assert.strictEqual(name("../../etc/passwd", ".x"), "-..-etc-passwd.x")
       assert.strictEqual(name("Schéma"), "Schéma")
       assert.strictEqual(name("schéma"), "schéma (2)")
-      assert.strictEqual(name("..."), "Sans titre")
+      assert.strictEqual(name("..."), "Untitled")
       assert.strictEqual(name("CON"), "CON_")
     }))
 
@@ -109,9 +109,9 @@ layer(App, { timeout: 60_000 })("Archive", (it) => {
       yield* Effect.flip(openZip(strToU8("not a zip at all, really not one"), limits))
       yield* Effect.flip(openZip(good.subarray(0, good.length - 30), limits))
       const many = zipSync({ a: strToU8("1"), b: strToU8("1"), c: strToU8("1"), d: strToU8("1") })
-      assert.include((yield* Effect.flip(openZip(many, limits))).message, "Trop de fichiers")
+      assert.include((yield* Effect.flip(openZip(many, limits))).message, "Too many files")
       const bomb = zipSync({ zeros: new Uint8Array(1001) })
-      assert.include((yield* Effect.flip(openZip(bomb, limits))).message, "trop lourde")
+      assert.include((yield* Effect.flip(openZip(bomb, limits))).message, "too large")
     }))
 
   it.effect("exports what it imported, images and accents included", () =>
@@ -136,7 +136,7 @@ layer(App, { timeout: 60_000 })("Archive", (it) => {
       assert.sameMembers(sent.body.skipped.map((s: { name: string }) => s.name), ["../dehors.excalidraw", "notes.txt", "cassé.excalidraw"])
 
       const out = yield* a.exported
-      assert.sameMembers(Object.keys(out), ["Réseau/Schéma d'été.excalidraw", "Réseau - interne/bas.excalidraw", "Brouillons/Seul.excalidraw"])
+      assert.sameMembers(Object.keys(out), ["Réseau/Schéma d'été.excalidraw", "Réseau - interne/bas.excalidraw", "Drafts/Seul.excalidraw"])
       const scene = json(out["Réseau/Schéma d'été.excalidraw"])
       assert.strictEqual(scene.type, "excalidraw")
       assert.strictEqual(scene.files.f1.dataURL, dataURL)
@@ -159,7 +159,7 @@ layer(App, { timeout: 60_000 })("Archive", (it) => {
       const made = yield* a.as(drawings.create({ title: "Frais" }))
       yield* a.as(drawings.putElements(made.id, repairElements([rect], 1)))
       const out = yield* a.exported
-      assert.lengthOf(json(out["Brouillons/Frais.excalidraw"]).elements, 1)
+      assert.lengthOf(json(out["Drafts/Frais.excalidraw"]).elements, 1)
     }))
 
   it.effect("imports in the given collection only when the caller may edit it", () =>

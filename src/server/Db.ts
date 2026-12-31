@@ -6,6 +6,16 @@ import { AppConfig } from "./Config.ts"
 const camel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
 
+/** The words the server stored in French until version 0.3. Backups made then still hold them. */
+export const oldWords = Effect.gen(function*() {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`UPDATE collections SET name = 'Drafts' WHERE personal_of IS NOT NULL AND name = 'Brouillons'`
+  yield* sql`UPDATE versions SET summary = regexp_replace(regexp_replace(regexp_replace(
+      replace(replace(summary, 'création', 'created'), 'aucun changement visible', 'no visible change'),
+      ' ajoutés?', ' added'), ' modifiés?', ' changed'), ' supprimés?', ' deleted')
+    WHERE summary ~ '^(création|aucun changement visible|[0-9]+ (ajouté|modifié|supprimé)s?(, |$))'`
+})
+
 const migrations = PgMigrator.fromRecord({
   "0001_initial": Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
@@ -184,7 +194,8 @@ const migrations = PgMigrator.fromRecord({
   "0002_passwords": Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     yield* sql`ALTER TABLE users ADD COLUMN password_hash text, ADD COLUMN reset_hash text UNIQUE, ADD COLUMN reset_expires_at timestamptz`
-  })
+  }),
+  "0003_english": oldWords
 })
 
 const Client = Layer.unwrap(Effect.gen(function*() {

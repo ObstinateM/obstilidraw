@@ -5,6 +5,7 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import type { Person } from "../shared/Domain.ts"
+import { t } from "./i18n.ts"
 import { Icon, type IconName } from "./icons.tsx"
 
 type Kind = "primary" | "soft" | "ghost" | "danger"
@@ -346,7 +347,7 @@ export const Dialog = (
       <div className="dialog-in">
         <header>
           <h2>{title}</h2>
-          <Button kind="ghost" icon="close" aria-label="Fermer" onClick={onClose} />
+          <Button kind="ghost" icon="close" aria-label={t("Close")} onClick={onClose} />
         </header>
         {children}
       </div>
@@ -448,13 +449,13 @@ export const Empty = ({ title, children }: { readonly title: string; readonly ch
 export const Loading = ({ wide = false, children }: { readonly wide?: boolean; readonly children?: ReactNode }) => (
   <div className={`loading ${wide ? "page-wide" : ""}`} role="status">
     <span className="spin" />
-    {children ?? <span className="sr">Chargement</span>}
+    {children ?? <span className="sr">{t("Loading")}</span>}
   </div>
 )
 /** Grey shapes in the place of a list that is on its way, one row high each like the real ones. */
 export const Bones = ({ rows = 4, faces = false }: { readonly rows?: number; readonly faces?: boolean }) => (
   <div className="bones" role="status">
-    <span className="sr">Chargement</span>
+    <span className="sr">{t("Loading")}</span>
     <ul className="list" aria-hidden="true">
       {Array.from({ length: rows }, (_, i) => (
         <li key={i}>
@@ -490,10 +491,10 @@ interface Say {
 }
 const Toasts = createContext<Say | null>(null)
 
-/** Short messages at the bottom of the screen: `say("Lien copié")`, `say.error(e)`, `say.busy("Copie en cours")`. */
+/** Short messages at the bottom of the screen: `say(t("Link copied"))`, `say.error(e)`, `say.busy(t("Saving"))`. */
 export const useSay = (): Say => useContext(Toasts)!
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : "Quelque chose a échoué.")
+const reason = (error: unknown) => (error instanceof Error ? error.message : t("Something went wrong."))
 /** A task shorter than this is over before anybody could read about it. */
 const BUSY_AFTER = 350
 
@@ -635,7 +636,7 @@ export const Ask = ({ title, text, field, initial = "", action, danger = false, 
           <Field label={field} value={value} maxLength={200} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setValue(e.target.value)} />
         )}
         <div className="dialog-actions">
-          <Button onClick={onClose}>Annuler</Button>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
           <Button type="submit" kind={danger ? "danger" : "primary"} busy={busy}>{action}</Button>
         </div>
       </form>

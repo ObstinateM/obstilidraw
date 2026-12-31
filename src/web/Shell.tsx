@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { type DragEvent, useEffect, useRef, useState } from "react"
 import { allows, type Collection } from "../shared/Domain.ts"
 import { raw } from "./api.ts"
-import { plural } from "./format.ts"
+import { LANGUAGES, named, otherLang, plural, setLang, t } from "./i18n.ts"
 import { Icon, type IconName, Mark } from "./icons.tsx"
 import { flush, localDrawings, wipe } from "./offline.ts"
 import { useMoveDrawing } from "./pages/actions.tsx"
@@ -17,7 +17,7 @@ import { Ask, Avatar, Avatars, Button, HoverCard, Menu, PersonLine, tip, useSay 
 import "./pages/pages.css"
 
 const TITLES: ReadonlyArray<readonly [path: string, title: string]> = [
-  ["/formes", "Formes"], ["/equipe", "Équipe"], ["/corbeille", "Corbeille"], ["/reglages", "Réglages"], ["/recherche", "Recherche"]
+  ["/shapes", t("Shapes")], ["/team", t("Team")], ["/trash", t("Trash")], ["/settings", t("Settings")], ["/search", t("Search")]
 ]
 
 const CollectionLink = ({ collection }: { readonly collection: Collection }) => {
@@ -43,8 +43,8 @@ const CollectionLink = ({ collection }: { readonly collection: Collection }) => 
       }}
     >
       <Icon name={collection.personal ? "lock" : "frame"} />
-      <span className="grow clip">{collection.name}</span>
-      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "dessin"))}>{over ? "Déplacer ici" : collection.drawings}</span>
+      <span className="grow clip">{named(collection.name)}</span>
+      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{over ? t("Move here") : collection.drawings}</span>
     </Link>
   )
 }
@@ -61,17 +61,17 @@ const Collections = () => {
     <nav aria-label="Collections">
       <div className="nav-title">
         Collections
-        {user.role !== "read" && <Button kind="ghost" icon="plus" aria-label="Nouvelle collection" onClick={() => setCreating(true)} />}
+        {user.role !== "read" && <Button kind="ghost" icon="plus" aria-label={t("New collection")} onClick={() => setCreating(true)} />}
       </div>
       {mine.data?.map((c) => <CollectionLink key={c.id} collection={c} />)}
       {mine.isPending && ["w1", "w2", "w3"].map((k) => <span key={k} className="nav-link bones" aria-hidden="true"><span className="bone line-1" /></span>)}
       {mine.data === undefined && mine.isError && (
-        <Button icon="redo" onClick={() => void mine.refetch()}>Réessayer</Button>
+        <Button icon="redo" onClick={() => void mine.refetch()}>{t("Try again")}</Button>
       )}
       {shared > 0 && (
-        <Link to="/partages" className="nav-link">
+        <Link to="/shared" className="nav-link">
           <Icon name="people" />
-          <span className="grow">Partagés avec moi</span>
+          <span className="grow">{t("Shared with me")}</span>
           <span className="count">{shared}</span>
         </Link>
       )}
@@ -86,12 +86,12 @@ const Collections = () => {
 }
 
 const PageLink = ({ to, icon, children }: {
-  readonly to: "/formes" | "/equipe" | "/corbeille" | "/reglages" | "/reglages/api"
+  readonly to: "/shapes" | "/team" | "/trash" | "/settings" | "/settings/api"
   readonly icon: IconName
   readonly children: string
 }) => {
   const { pathname } = useLocation()
-  const section = to.startsWith("/reglages") ? "/reglages" : to
+  const section = to.startsWith("/settings") ? "/settings" : to
   return (
     <Link to={to} className={`nav-link ${pathname.startsWith(section) ? "on" : ""}`}>
       <Icon name={icon} />
@@ -106,24 +106,24 @@ const Online = () => {
   const there = useQuery(presence).data ?? []
   const others = there.filter((p) => p.id !== user.id)
   const all = [...others, there.find((p) => p.id === user.id) ?? { ...user, drawings: [] }]
-  const text = others.length === 0 ? "Personne d'autre ici" : `${all.length} en ligne`
+  const text = others.length === 0 ? t("Nobody else here") : t("{n} online", { n: all.length })
   return (
     <HoverCard
-      label={others.length === 0 ? "En ligne : vous" : `En ligne : vous, ${others.map((p) => p.name).join(", ")}`}
+      label={others.length === 0 ? t("Online: you") : t("Online: you, {names}", { names: others.map((p) => p.name).join(", ") })}
       className="nav-online"
       card={
         <>
-          <h3>En ligne maintenant</h3>
+          <h3>{t("Online now")}</h3>
           {all.map((p) => (
             <PersonLine
               key={p.id}
               live
-              person={p.id === user.id ? { ...p, name: `${p.name} (vous)` } : p}
+              person={p.id === user.id ? { ...p, name: t("{name} (you)", { name: p.name }) } : p}
               under={p.drawings.length === 0
-                ? "Parcourt l'application"
+                ? t("Looking around")
                 : p.drawings.map((d, i) => (
                   <span key={d.id}>
-                    {i === 0 ? "Sur " : ", "}
+                    {i === 0 ? `${t("On")} ` : ", "}
                     <Link to="/d/$id" params={{ id: d.id }} search={{}}>{d.title}</Link>
                   </span>
                 ))}
@@ -143,7 +143,7 @@ const signOut = async () => {
   await raw("/auth/logout", { method: "POST" })
   await wipe()
   // A full load also empties what is in memory: nothing of this person stays in the tab.
-  window.location.assign("/connexion")
+  window.location.assign("/sign-in")
 }
 
 const Person = () => {
@@ -161,19 +161,24 @@ const Person = () => {
     <div className="nav-me row">
       <PersonLine person={user} under={ROLES[user.role]} />
       <Menu
-        label="Votre compte"
+        label={t("Your account")}
         items={[
           theme === "dark"
-            ? { label: "Thème clair", icon: "sun", onPick: () => setTheme("light") }
-            : { label: "Thème sombre", icon: "sun", onPick: () => setTheme("dark") },
-          { label: "Se déconnecter", icon: "out", onPick: () => void leave() }
+            ? { label: t("Light theme"), icon: "sun", onPick: () => setTheme("light") }
+            : { label: t("Dark theme"), icon: "sun", onPick: () => setTheme("dark") },
+          { label: LANGUAGES[otherLang], icon: "text", onPick: () => setLang(otherLang) },
+          { label: t("Sign out"), icon: "out", onPick: () => void leave() }
         ]}
       />
       {unsent > 0 && (
         <Ask
-          title="Se déconnecter et perdre des dessins ?"
-          text={`${plural(unsent, "dessin n'a pas encore été envoyé", "dessins n'ont pas encore été envoyés")} au serveur. En vous déconnectant, vous effacez ces modifications de cet appareil.`}
-          action="Se déconnecter quand même"
+          title={t("Sign out and lose drawings?")}
+          text={plural(
+            unsent,
+            "{n} drawing has not been sent to the server yet. Signing out erases these changes from this device.",
+            "{n} drawings have not been sent to the server yet. Signing out erases these changes from this device."
+          )}
+          action={t("Sign out anyway")}
           danger
           onDone={signOut}
           onClose={() => setUnsent(0)}
@@ -191,8 +196,8 @@ const OfflineBanner = () => {
     <div className="offline" role="status">
       <Icon name="offline" />
       <span>
-        <strong>Hors ligne.</strong>{" "}
-        {waiting === 0 ? "Vos modifications partiront au retour du réseau." : `${plural(waiting, "dessin")} en attente d'envoi.`}
+        <strong>{t("You are offline.")}</strong>{" "}
+        {waiting === 0 ? t("Your changes will be sent when the network is back.") : plural(waiting, "{n} drawing waiting to be sent.", "{n} drawings waiting to be sent.")}
       </span>
     </div>
   )
@@ -205,7 +210,7 @@ export const Shell = () => {
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const title = TITLES.find(([path]) => pathname.startsWith(path))?.[1] ?? "Dessins"
+  const title = TITLES.find(([path]) => pathname.startsWith(path))?.[1] ?? t("Drawings")
   const admin = user.role === "admin"
 
   useEffect(() => {
@@ -237,11 +242,11 @@ export const Shell = () => {
   return (
     <div className="app">
       <header className="mobile-bar" inert={open}>
-        <button type="button" className="bar-menu" aria-label={`${title}, ouvrir le menu`} aria-expanded={open} onClick={() => setOpen(true)}>
+        <button type="button" className="bar-menu" aria-label={t("{title}, open the menu", { title })} aria-expanded={open} onClick={() => setOpen(true)}>
           <Mark size={28} />
           <span>{title}</span>
         </button>
-        <button type="button" className="bar-me" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Avatar person={user} size={36} /></button>
+        <button type="button" className="bar-me" aria-label={t("Open the menu")} onClick={() => setOpen(true)}><Avatar person={user} size={36} /></button>
       </header>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: only listens to the links inside, which the keyboard also clicks */}
       <aside
@@ -254,18 +259,18 @@ export const Shell = () => {
         <Link to="/" className="brand"><Mark /><span>Obstilidraw</span></Link>
         <SearchBox onEnter={() => setOpen(false)} />
         <Collections />
-        <nav aria-label="Principal" className="nav-bottom">
-          <PageLink to="/formes" icon="shapes">Formes</PageLink>
-          {admin && <PageLink to="/equipe" icon="share">Équipe</PageLink>}
-          <PageLink to="/corbeille" icon="trash">Corbeille</PageLink>
-          <PageLink to={admin ? "/reglages" : "/reglages/api"} icon="gear">Réglages</PageLink>
+        <nav aria-label={t("Main")} className="nav-bottom">
+          <PageLink to="/shapes" icon="shapes">{t("Shapes")}</PageLink>
+          {admin && <PageLink to="/team" icon="share">{t("Team")}</PageLink>}
+          <PageLink to="/trash" icon="trash">{t("Trash")}</PageLink>
+          <PageLink to={admin ? "/settings" : "/settings/api"} icon="gear">{t("Settings")}</PageLink>
         </nav>
         <div className="nav-foot">
           <Online />
           <Person />
         </div>
       </aside>
-      {open && <button type="button" className="nav-shade" aria-label="Fermer le menu" tabIndex={-1} onClick={() => setOpen(false)} />}
+      {open && <button type="button" className="nav-shade" aria-label={t("Close the menu")} tabIndex={-1} onClick={() => setOpen(false)} />}
       <div className="page" inert={open}>
         <OfflineBanner />
         <Outlet />

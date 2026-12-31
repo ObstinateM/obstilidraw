@@ -1,3 +1,4 @@
+import { LOCALE } from "../i18n.ts"
 import type { SlideView } from "./deck.ts"
 import { photo, type Scene } from "./picture.ts"
 
@@ -45,7 +46,7 @@ export const toPdf = async (title: string, slides: ReadonlyArray<SlideView>, sce
   return pdf.output("blob")
 }
 
-const NEW_PARAGRAPH = '</a:t></a:r></a:p><a:p><a:r><a:rPr lang="fr-FR"/><a:t>'
+const NEW_PARAGRAPH = `</a:t></a:r></a:p><a:p><a:r><a:rPr lang="${LOCALE}"/><a:t>`
 /** PptxGenJS leaves the line breaks of the notes inside one run of text. The format wants a paragraph for each line. */
 const withParagraphs = async (pptx: ArrayBuffer): Promise<Blob> => {
   const { strFromU8, strToU8, unzipSync, zipSync } = await import("fflate")

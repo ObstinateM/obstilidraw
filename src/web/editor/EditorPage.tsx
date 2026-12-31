@@ -6,6 +6,7 @@ import { client, drawings, useMe } from "../queries.ts"
 import { Empty, LinkButton, Loading } from "../ui.tsx"
 import type { Drawing, Element } from "../../shared/Domain.ts"
 import { mergeInto } from "../../shared/elements.ts"
+import { t } from "../i18n.ts"
 import { Editor } from "./Editor.tsx"
 
 const route = getRouteApi("/signed-in/d/$id")
@@ -46,14 +47,14 @@ export const EditorPage = () => {
   const opened = useQuery({ queryKey: ["open", id], queryFn: () => openDrawing(id), gcTime: 0, staleTime: Infinity, retry: false })
   if (opened.isPending) {
     const known = client.getQueryData(drawings.queryKey)?.find((d) => d.id === id)
-    return <Loading wide>{known === undefined ? undefined : <p className="muted">Ouverture de {known.title}</p>}</Loading>
+    return <Loading wide>{known === undefined ? undefined : <p className="muted">{t("Opening {title}", { title: known.title })}</p>}</Loading>
   }
   if (opened.isError) {
     return (
       <Empty title={opened.error.message}>
-        <LinkButton to="/" kind="primary">Voir mes dessins</LinkButton>
+        <LinkButton to="/" kind="primary">{t("See my drawings")}</LinkButton>
       </Empty>
     )
   }
-  return <Editor key={id} opened={opened.data} user={user} mode="full" startPanel={search.panneau} thread={search.fil} element={search.element} />
+  return <Editor key={id} opened={opened.data} user={user} mode="full" startPanel={search.panel} thread={search.thread} element={search.element} />
 }

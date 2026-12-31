@@ -2,8 +2,8 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { allows, type Drawing } from "../../shared/Domain.ts"
 import type { Live } from "../../shared/Protocol.ts"
+import { plural, t } from "../i18n.ts"
 import { type Session, useSession } from "../editor/session.ts"
-import { plural } from "../format.ts"
 import { Icon } from "../icons.tsx"
 import { useTitle } from "../pages/parts.tsx"
 import { Avatars, Button, copyText, Empty, LinkButton, Loading, useSay } from "../ui.tsx"
@@ -13,7 +13,7 @@ import { followAddress, usePublicLink } from "./PublicAccess.tsx"
 import { useAwake } from "./screen.ts"
 import { type Show, Slide, useShow } from "./Slide.tsx"
 
-const route = getRouteApi("/signed-in/d/$id/direct")
+const route = getRouteApi("/signed-in/d/$id/live")
 
 export const SpeakerPage = () => {
   const { id } = route.useParams()
@@ -24,8 +24,8 @@ export const SpeakerPage = () => {
           allows(drawing.access, "edit")
             ? <Speaker drawing={drawing} session={session} />
             : (
-              <Aside drawing={drawing} title="Vos droits sur ce dessin ne permettent pas de le présenter">
-                <LinkButton to="/d/$id/suivre" params={{ id }} kind="primary">Suivre la présentation</LinkButton>
+              <Aside drawing={drawing} title={t("Your rights on this drawing do not let you present it")}>
+                <LinkButton to="/d/$id/follow" params={{ id }} kind="primary">{t("Follow the presentation")}</LinkButton>
               </Aside>
             )}
       </Open>
@@ -37,7 +37,7 @@ const Aside = ({ children, drawing, title }: { readonly drawing: Drawing; readon
   <Empty title={title}>
     <div className="row wrap">
       {children}
-      <LinkButton to="/d/$id/presenter" params={{ id: drawing.id }}>Retour à la préparation</LinkButton>
+      <LinkButton to="/d/$id/present" params={{ id: drawing.id }}>{t("Back to preparation")}</LinkButton>
     </div>
   </Empty>
 )
@@ -130,7 +130,7 @@ const Timer = ({ since }: { readonly since: number | null }) => {
   const two = (n: number) => String(n).padStart(2, "0")
   const hours = Math.floor(seconds / 3600)
   return (
-    <span className="live-timer" role="timer" aria-label="Durée de la présentation">
+    <span className="live-timer" role="timer" aria-label={t("Length of the presentation")}>
       {hours > 0 ? `${hours}:` : ""}{two(Math.floor(seconds / 60) % 60)}:{two(seconds % 60)}
     </span>
   )
@@ -149,7 +149,7 @@ const Speaker = ({ drawing, session }: Opened) => {
   const say = useSay()
   const { link, open } = usePublicLink(id, true)
   useAwake(floor.presenting)
-  useTitle(`En direct : ${drawing.title}`)
+  useTitle(t("Live: {title}", { title: drawing.title }))
 
   // The slide stays the same when others sort or add frames. When its own frame goes, its neighbour takes over.
   const found = slides.findIndex((s) => s.id === at.id)
@@ -187,19 +187,19 @@ const Speaker = ({ drawing, session }: Opened) => {
     return () => window.removeEventListener("keydown", listen)
   }, [active])
 
-  if (floor.denied) return <Empty title="Ce dessin ne vous est plus ouvert" />
+  if (floor.denied) return <Empty title={t("This drawing is no longer open to you")} />
   if (floor.blocked !== null) {
     const { by, myself } = floor.blocked
     if (by === null) {
       return (
-        <Aside drawing={drawing} title="Personne ne présente ce dessin en ce moment">
-          <Button kind="primary" icon="play" onClick={floor.take}>Lancer en direct</Button>
+        <Aside drawing={drawing} title={t("Nobody is presenting this drawing right now")}>
+          <Button kind="primary" icon="play" onClick={floor.take}>{t("Go live")}</Button>
         </Aside>
       )
     }
     return (
-      <Aside drawing={drawing} title={myself ? "Vous présentez déjà ce dessin dans un autre onglet" : `${by.name} présente déjà ce dessin`}>
-        <LinkButton to="/d/$id/suivre" params={{ id }} kind="primary">Suivre la présentation</LinkButton>
+      <Aside drawing={drawing} title={myself ? t("You are already presenting this drawing in another tab") : t("{name} is already presenting this drawing", { name: by.name })}>
+        <LinkButton to="/d/$id/follow" params={{ id }} kind="primary">{t("Follow the presentation")}</LinkButton>
       </Aside>
     )
   }
@@ -207,12 +207,12 @@ const Speaker = ({ drawing, session }: Opened) => {
 
   const copy = async () => {
     try {
-      await copyText(open && link !== null ? followAddress(link) : `${location.origin}/d/${id}/suivre`)
-      if (!open) say("Lien copié. Seules les personnes qui ont accès au dessin pourront suivre.")
-      else if (link?.hasPassword === true) say("Lien copié. Pensez à donner aussi le mot de passe.")
-      else say("Lien copié : il s'ouvre sans compte")
+      await copyText(open && link !== null ? followAddress(link) : `${location.origin}/d/${id}/follow`)
+      if (!open) say(t("Link copied. Only people who can open the drawing will be able to follow."))
+      else if (link?.hasPassword === true) say(t("Link copied. Remember to give the password too."))
+      else say(t("Link copied: it opens without an account"))
     } catch {
-      say.error(new Error("Le navigateur a refusé la copie."))
+      say.error(new Error(t("The browser refused to copy.")))
     }
   }
   const next = slides[index + 1]
@@ -222,36 +222,36 @@ const Speaker = ({ drawing, session }: Opened) => {
       <header>
         <h1 className="clip">{drawing.title}</h1>
         <Timer since={floor.since} />
-        <Button icon="select" aria-pressed={pointing} aria-keyshortcuts="P" className={pointing ? "on" : ""} onClick={() => setPointing(!pointing)}>Pointeur</Button>
-        <Button icon="link" onClick={() => void copy()}>Copier le lien</Button>
+        <Button icon="select" aria-pressed={pointing} aria-keyshortcuts="P" className={pointing ? "on" : ""} onClick={() => setPointing(!pointing)}>{t("Pointer")}</Button>
+        <Button icon="link" onClick={() => void copy()}>{t("Copy the link")}</Button>
         <Button
           kind="danger"
           icon="close"
           onClick={() => {
             floor.leave()
-            void navigate({ to: "/d/$id/presenter", params: { id } })
+            void navigate({ to: "/d/$id/present", params: { id } })
           }}
         >
-          Terminer
+          {t("End")}
         </Button>
       </header>
       {floor.lost && (
-        <p className="offline" role="alert"><Icon name="offline" />Connexion perdue. La présentation reprendra d'elle-même sur cette diapositive.</p>
+        <p className="offline" role="alert"><Icon name="offline" />{t("Connection lost. The presentation will resume by itself on this slide.")}</p>
       )}
       <main>
-        <section className="speaker-slide" aria-label="Diapositive en cours">
+        <section className="speaker-slide" aria-label={t("Current slide")}>
           <Slide slide={slide} show={show} dot={pointer.dot} {...(pointing ? { onPoint: pointer.point } : {})} />
           <div className="speaker-nav">
-            <Button icon="back" disabled={index === 0} onClick={() => go(index - 1)}>Précédente</Button>
-            <strong aria-live="polite">{index + 1} sur {slides.length}</strong>
-            <Button kind="primary" icon="next" disabled={next === undefined} onClick={() => go(index + 1)}>Suivante</Button>
+            <Button icon="back" disabled={index === 0} onClick={() => go(index - 1)}>{t("Previous")}</Button>
+            <strong aria-live="polite">{t("{n} of {total}", { n: index + 1, total: slides.length })}</strong>
+            <Button kind="primary" icon="next" disabled={next === undefined} onClick={() => go(index + 1)}>{t("Next")}</Button>
           </div>
         </section>
-        <section className="speaker-side" aria-label="Pour vous seulement">
+        <section className="speaker-side" aria-label={t("Only for you")}>
           <Next slide={next} show={show} />
           <div>
             <h2>Notes</h2>
-            {slide.notes.trim() === "" ? <p className="muted">Pas de note pour cette diapositive.</p> : <p className="speaker-notes">{slide.notes}</p>}
+            {slide.notes.trim() === "" ? <p className="muted">{t("No notes for this slide.")}</p> : <p className="speaker-notes">{slide.notes}</p>}
           </div>
           <Audience live={floor.live} />
         </section>
@@ -262,10 +262,10 @@ const Speaker = ({ drawing, session }: Opened) => {
 
 const Next = ({ show, slide }: { readonly slide: SlideView | undefined; readonly show: Show }) =>
   slide === undefined
-    ? <h2>Dernière diapositive</h2>
+    ? <h2>{t("Last slide")}</h2>
     : (
       <div>
-        <h2>Ensuite : {slide.title}</h2>
+        <h2>{t("Next: {title}", { title: slide.title })}</h2>
         <div className="speaker-next"><Slide slide={slide} show={show} /></div>
       </div>
     )
@@ -278,16 +278,18 @@ const Audience = ({ live }: { readonly live: Live | null }) => {
   const count = members.length + guests.length
   return (
     <div>
-      <h2>{count === 0 ? "Personne ne suit pour l'instant" : plural(count, "personne suit", "personnes suivent")}</h2>
+      <h2>{count === 0 ? t("Nobody is following yet") : plural(count, "{n} person is following", "{n} people are following")}</h2>
       {count > 0 && (
         <div className="speaker-people">
           {members.length > 0 && <Avatars people={members} size={34} />}
-          {guests.length > 0 && <span className="muted">{members.length > 0 ? "et " : ""}{plural(guests.length, "invité")}</span>}
+          {guests.length > 0 && <span className="muted">{members.length > 0
+                ? plural(guests.length, "and {n} guest", "and {n} guests")
+                : plural(guests.length, "{n} guest", "{n} guests")}</span>}
         </div>
       )}
       <div role="status">
         {(live?.hands ?? []).map((p) => (
-          <p key={p.id} className="speaker-hand"><Icon name="hand2" />{p.name} demande la parole</p>
+          <p key={p.id} className="speaker-hand"><Icon name="hand2" />{t("{name} wants to speak", { name: p.name })}</p>
         ))}
       </div>
     </div>

@@ -5,18 +5,19 @@ import { useEffect, useRef, useState } from "react"
 import type { Element, Library, LibraryItem } from "../../shared/Domain.ts"
 import { fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
+import { quoted, t } from "../i18n.ts"
 import { client, libraries as librariesQuery, refresh } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Ask, Bones, Button, Empty, Field, LinkButton, Select, Tag, tip, useSay } from "../ui.tsx"
 import { centre, cloneElements, type ExcalidrawImperativeAPI, fromExcalidraw, loadFonts, toExcalidraw } from "./excalidraw.ts"
 
-const MINE = "Mes formes"
+const MINE = t("My shapes")
 const elementsOf = (item: Pick<LibraryItem, "elements">) => item.elements as unknown as ReadonlyArray<Element>
 
 /** Shapes kept with the "add to library" command of the editor go to a library of the person. */
 export const storeShapes = async (items: LibraryItems) => {
   const all = await client.fetchQuery(librariesQuery)
-  const entries = items.map((i) => ({ name: i.name ?? "Forme", elements: i.elements as unknown as LibraryItem["elements"] }))
+  const entries = items.map((i) => ({ name: i.name ?? t("Shape"), elements: i.elements as unknown as LibraryItem["elements"] }))
   const mine = all.find((l) => l.mine && l.name === MINE)
   if (mine === undefined) await run(server.libraries.create({ payload: { name: MINE, items: entries } }))
   else for (const e of entries) await run(server.libraries.addItem({ params: { id: mine.id }, payload: e }))
@@ -51,7 +52,7 @@ const Shape = ({ api, item }: { readonly api: ExcalidrawImperativeAPI; readonly 
   <button
     type="button"
     className="shape lift"
-    {...tip(item.name, "Cliquez, ou glissez-la sur le dessin")}
+    {...tip(item.name, t("Click, or drag it onto the drawing"))}
     draggable
     onDragStart={(e) => {
       // The canvas reads this type itself, and drops the shape under the pointer.
@@ -80,12 +81,12 @@ const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeA
   const [target, setTarget] = useState(mine[0]?.id ?? "")
   return (
     <Ask
-      title="Garder la sélection"
-      field="Nom de la forme"
+      title={t("Keep the selection")}
+      field={t("Name of the shape")}
       text={mine.length === 0
-        ? `Elle ira dans une nouvelle bibliothèque, « ${MINE} ».`
-        : <Select label="Bibliothèque" className="select full" value={target} options={mine.map((l) => [l.id, l.name])} onPick={setTarget} />}
-      action="Garder"
+        ? t("It will go to a new library, {title}.", { title: quoted(MINE) })
+        : <Select label={t("Library")} className="select full" value={target} options={mine.map((l) => [l.id, l.name])} onPick={setTarget} />}
+      action={t("Keep")}
       onDone={async (name) => {
         const ids = api.getAppState().selectedElementIds
         const elements = fromExcalidraw(api.getSceneElements()).filter((e) => ids[e.id] === true || (typeof e["containerId"] === "string" && ids[e["containerId"]] === true))
@@ -93,7 +94,7 @@ const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeA
         if (target === "") await run(server.libraries.create({ payload: { name: MINE, items: [item] } }))
         else await run(server.libraries.addItem({ params: { id: target }, payload: item }))
         await refresh("libraries")
-        say(`« ${name} » est gardée`)
+        say(t("{title} is kept", { title: quoted(name) }))
       }}
       onClose={onClose}
     />
@@ -113,24 +114,24 @@ export const ShapesPanel = ({ api }: { readonly api: ExcalidrawImperativeAPI }) 
     .filter((l) => l.items.length > 0)
   return (
     <>
-      <Field label="Chercher une forme" hidden icon="search" placeholder="Chercher une forme" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+      <Field label={t("Search for a shape")} hidden icon="search" placeholder={t("Search for a shape")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       <Button
         icon="plus"
         onClick={() => {
-          if (Object.keys(api.getAppState().selectedElementIds).length === 0) say("Sélectionnez d'abord des éléments du dessin")
+          if (Object.keys(api.getAppState().selectedElementIds).length === 0) say(t("Select something on the drawing first"))
           else setKeeping(true)
         }}
       >
-        Garder la sélection
+        {t("Keep the selection")}
       </Button>
       {shown.length === 0 && (
-        <Empty title={wanted === "" ? "Aucune forme pour l'instant" : "Aucune forme à ce nom"}>
-          {wanted === "" && <LinkButton to="/formes" icon="dl">Importer une bibliothèque</LinkButton>}
+        <Empty title={wanted === "" ? t("No shapes yet") : t("No shape with this name")}>
+          {wanted === "" && <LinkButton to="/shapes" icon="dl">{t("Import a library")}</LinkButton>}
         </Empty>
       )}
       {shown.map((l) => (
         <section key={l.id}>
-          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>Équipe</Tag>}</div>
+          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>{t("Team")}</Tag>}</div>
           <div className="shapes">{l.items.map((i) => <Shape key={i.id} api={api} item={i} />)}</div>
         </section>
       ))}

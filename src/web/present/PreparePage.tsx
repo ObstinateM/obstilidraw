@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router"
 import { useId, useMemo, useState } from "react"
 import { allows } from "../../shared/Domain.ts"
 import { fileIds } from "../../shared/elements.ts"
+import { quoted, t } from "../i18n.ts"
 import { fetchFiles, filesRecord } from "../editor/excalidraw.ts"
 import { useSession } from "../editor/session.ts"
 import { saveBlob, useTitle } from "../pages/parts.tsx"
@@ -14,7 +15,7 @@ import { Slide, useShow } from "./Slide.tsx"
 import { SlideList } from "./SlideList.tsx"
 import { useDeck } from "./useDeck.ts"
 
-const route = getRouteApi("/signed-in/d/$id/presenter")
+const route = getRouteApi("/signed-in/d/$id/present")
 
 export const PreparePage = () => {
   const { id } = route.useParams()
@@ -41,7 +42,7 @@ const Exports = ({ id, scene, slides, title }: {
       saveBlob(blob, `${title}.${format}`)
     } catch (error) {
       console.error(error)
-      say.error(new Error(`Le fichier ${FORMATS[format]} n'a pas pu être créé. Réessayez dans un instant.`))
+      say.error(new Error(t("The {format} file could not be made. Try again in a moment.", { format: FORMATS[format] })))
     } finally {
       setAt(null)
     }
@@ -52,10 +53,10 @@ const Exports = ({ id, scene, slides, title }: {
       icon="dl"
       busy={at?.format === format}
       disabled={at !== null}
-      title={`Télécharger en ${FORMATS[format]}`}
+      title={t("Download as {format}", { format: FORMATS[format] })}
       onClick={() => void make(format)}
     >
-      {at?.format === format && at.done > 0 ? `${FORMATS[format]} ${at.done} sur ${slides.length}` : FORMATS[format]}
+      {at?.format === format && at.done > 0 ? t("{format} {done} of {total}", { format: FORMATS[format], done: at.done, total: slides.length }) : FORMATS[format]}
     </Button>
   ))
 }
@@ -68,7 +69,7 @@ const Prepare = ({ drawing, session }: Opened) => {
   const slides = useMemo(() => slidesOf(deck, scene.elements), [deck, scene.elements])
   const [picked, setPicked] = useState<string | null>(null)
   const notes = useId()
-  useTitle(`Présenter ${drawing.title}`)
+  useTitle(t("Present {title}", { title: drawing.title }))
 
   const canEdit = allows(drawing.access, "edit")
   const slide = slides.find((s) => s.id === picked) ?? slides[0]!
@@ -76,24 +77,24 @@ const Prepare = ({ drawing, session }: Opened) => {
   const keep = (next: ReadonlyArray<SlideView>) => change({ slides: savedSlides(next) })
 
   if (status === "denied") {
-    return <Empty title="Ce dessin ne vous est plus ouvert"><LinkButton to="/" kind="primary">Voir mes dessins</LinkButton></Empty>
+    return <Empty title={t("This drawing is no longer open to you")}><LinkButton to="/" kind="primary">{t("See my drawings")}</LinkButton></Empty>
   }
   return (
     <div className="prepare">
       <header>
-        <LinkButton to="/d/$id" params={{ id: drawing.id }} kind="ghost" icon="back" label="Retour au dessin" />
-        <h1 className="clip">Présenter « {drawing.title} »</h1>
+        <LinkButton to="/d/$id" params={{ id: drawing.id }} kind="ghost" icon="back" label={t("Back to the drawing")} />
+        <h1 className="clip">{t("Present {title}", { title: quoted(drawing.title) })}</h1>
         <Exports id={drawing.id} title={drawing.title} slides={canEdit ? slides : slides.map((s) => ({ ...s, notes: "" }))} scene={scene} />
-        {canEdit && <LinkButton to="/d/$id/direct" params={{ id: drawing.id }} kind="primary" icon="play">Lancer en direct</LinkButton>}
+        {canEdit && <LinkButton to="/d/$id/live" params={{ id: drawing.id }} kind="primary" icon="play">{t("Go live")}</LinkButton>}
       </header>
       <div className="prepare-body">
-        <aside aria-label="Diapositives">
+        <aside aria-label={t("Slides")}>
           <p className="muted small">
             {!framed
-              ? "Ce dessin n'a pas encore de cadre : il tient en une diapositive. Pour en faire plusieurs, entourez des parties du dessin avec l'outil Cadre de l'éditeur (touche F)."
+              ? t("This drawing has no frame yet: it fits on one slide. To make several, surround parts of the drawing with the Frame tool of the editor (key F).")
               : canEdit
-              ? "Un cadre du dessin = une diapositive. Glissez pour changer l'ordre."
-              : "Un cadre du dessin = une diapositive."}
+              ? t("One frame of the drawing = one slide. Drag to change the order.")
+              : t("One frame of the drawing = one slide.")}
           </p>
           <SlideList slides={slides} current={slide.id} show={show} onPick={setPicked} onOrder={canEdit && framed ? keep : undefined} />
         </aside>
@@ -102,7 +103,7 @@ const Prepare = ({ drawing, session }: Opened) => {
           {canEdit && (
             <div className="prepare-tools">
               <div className="prepare-notes">
-                <label htmlFor={notes}>Notes, cachées au public</label>
+                <label htmlFor={notes}>{t("Notes, hidden from the audience")}</label>
                 <textarea
                   id={notes}
                   className="input"
@@ -111,9 +112,9 @@ const Prepare = ({ drawing, session }: Opened) => {
                 />
               </div>
               <div className="prepare-options">
-                <Toggle label="Le public suit ma vue" checked={deck.followView} onToggle={(followView) => change({ followView })} />
+                <Toggle label={t("The audience follows my view")} checked={deck.followView} onToggle={(followView) => change({ followView })} />
                 <PublicAccess id={drawing.id} />
-                <Toggle label="Transitions animées" checked={deck.animate} onToggle={(animate) => change({ animate })} />
+                <Toggle label={t("Animated transitions")} checked={deck.animate} onToggle={(animate) => change({ animate })} />
               </div>
             </div>
           )}

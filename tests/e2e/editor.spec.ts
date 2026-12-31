@@ -80,8 +80,8 @@ test("comments, mentions and threads", async ({ browser }) => {
   const bob = await as(browser, "Bob Durand")
   const id = await drawing(alice, "Relecture", [box(400, 300)])
   await call(alice, "POST", `/drawings/${id}/members`, { email: "bob@example.com", access: "comment" })
-  await alice.goto(`/d/${id}?panneau=commentaires`)
-  await bob.goto(`/d/${id}?panneau=commentaires`)
+  await alice.goto(`/d/${id}?panel=comments`)
+  await bob.goto(`/d/${id}?panel=comments`)
   await ready(alice)
 
   await alice.getByRole("button", { name: "Nouveau commentaire" }).click()
@@ -104,7 +104,7 @@ test("history shows, copies and restores a version", async ({ browser }) => {
   const id = await drawing(page, "Versions", [box(400, 300), text(400, 200, "Avant")])
   await call(page, "POST", `/drawings/${id}/versions`, { name: "Validé" })
   await call(page, "PATCH", `/drawings/${id}/elements`, { elements: [box(800, 300)] })
-  await page.goto(`/d/${id}?panneau=historique`)
+  await page.goto(`/d/${id}?panel=history`)
   await ready(page)
   await page.getByRole("button", { name: /Validé/ }).click()
   await expect(page.getByText(/Version : /)).toBeVisible()
@@ -158,7 +158,7 @@ test("a public link: password, name, comment, embed", async ({ browser }) => {
 test("shapes are kept in a library and put back", async ({ browser }) => {
   const page = await as(browser, "Alice Martin")
   const id = await drawing(page, "Formes", [box(400, 300)])
-  await page.goto(`/d/${id}?panneau=formes`)
+  await page.goto(`/d/${id}?panel=shapes`)
   await ready(page)
   await canvas(page).click({ position: { x: 700, y: 750 } })
   await page.keyboard.press("ControlOrMeta+a")
@@ -175,7 +175,7 @@ test("signed out, a drawing leads to the sign in page and back", async ({ browse
   const id = await drawing(alice, "Retour")
   const page = await (await browser.newContext()).newPage()
   await page.goto(`/d/${id}`)
-  await expect(page).toHaveURL(/\/connexion/)
+  await expect(page).toHaveURL(/\/sign-in/)
   const go = page.getByRole("link", { name: /SSO/ })
   await signIn(page, "Alice Martin", (await go.getAttribute("href")) ?? "")
   await expect(page).toHaveURL(new RegExp(`/d/${id}`))
@@ -186,7 +186,7 @@ test("the side panel holds still at every width", async ({ browser }) => {
   const id = await drawing(page, "Largeurs", [box(0, 0)])
   for (const width of [1300, 1181, 1180, 1060, 1001, 900, 801, 700, 390]) {
     await page.setViewportSize({ width, height: 800 })
-    await page.goto(`/d/${id}?panneau=historique`)
+    await page.goto(`/d/${id}?panel=history`)
     await expect(page.getByRole("heading", { name: "Historique" })).toBeVisible()
     await page.waitForTimeout(400)
     const places = await page.evaluate(async () => {

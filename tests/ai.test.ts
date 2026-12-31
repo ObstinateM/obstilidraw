@@ -190,8 +190,8 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Ai", (it) => {
       const target = yield* provider([chart])
       for (
         const [reply, words] of [
-          [{ status: 401 }, "refuse la clé"], [{ status: 402 }, "crédit"], [{ status: 404 }, "modèle"], [{ status: 500 }, "en panne"],
-          [{ status: 302, location: `${target.url}/v1/chat/completions` }, "Le service d'IA"]
+          [{ status: 401 }, "refuses the key"], [{ status: 402 }, "credit"], [{ status: 404 }, "model"], [{ status: 500 }, "is down"],
+          [{ status: 302, location: `${target.url}/v1/chat/completions` }, "The AI service"]
         ] as const
       ) {
         const fake = yield* provider([reply])
@@ -203,7 +203,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Ai", (it) => {
       }
       assert.lengthOf(target.seen, 0)
       yield* ai.setSettings(instance, { provider: "openai", model: "m", baseUrl: "http://127.0.0.1:1", key: KEY })
-      assert.include((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "injoignable")
+      assert.include((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "cannot be reached")
     }))
 
   it.effect("prefers the key of the caller, and never connects to a private address for them", () =>
@@ -221,14 +221,14 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Ai", (it) => {
       }
       // As if the name had become private after it was saved.
       yield* sql`UPDATE users SET ai = ${sql.json({ provider: "openai", model: "m", baseUrl: "https://localhost:1234", key: "k" })} WHERE id = ${user.id}`
-      assert.include((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "injoignable")
+      assert.include((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "cannot be reached")
       assert.lengthOf(shared.seen, 1)
       yield* ai.setSettings(mine, { provider: "openai", model: "m", baseUrl: "", key: null })
       assert.isNull(yield* ai.settings(mine))
       yield* ai.diagram(user.id, "x", "flowchart")
       assert.lengthOf(shared.seen, 2)
       yield* ai.setSettings(instance, { provider: "openai", model: "m", baseUrl: "", key: null })
-      assert.strictEqual((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "Aucune clé d'IA n'est réglée")
+      assert.strictEqual((yield* Effect.flip(ai.diagram(user.id, "x", "flowchart"))).message, "No AI key is set")
     }))
 
   it.effect("shows settings to the right people, and the key to nobody", () =>

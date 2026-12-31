@@ -2,6 +2,7 @@ import { ByteSize, Effect, Layer } from "effect"
 import { HttpIncomingMessage, HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
 import { Api } from "../shared/Api.ts"
+import { says } from "../shared/messages.ts"
 import { ArchiveRoutes } from "./Archive.ts"
 import { AppConfig } from "./Config.ts"
 import { Drawings } from "./Drawings.ts"
@@ -64,7 +65,7 @@ const Guard = HttpRouter.middleware(
         ) {
           return HttpServerResponse.jsonUnsafe({
             _tag: "Forbidden",
-            message: `Le serveur attend des pages ouvertes depuis ${origin}. Si vous utilisez une autre adresse, indiquez-la dans PUBLIC_URL.`
+            message: says("The server expects pages opened from {origin}. If you use another address, set it in PUBLIC_URL.", { origin })
           }, { status: 403 })
         }
         // Without a limit, anybody could fill the memory. Imports raise it for themselves.
@@ -91,7 +92,7 @@ const Web = HttpStaticServer.layer({ root: new URL("../../dist/web", import.meta
 const NoSuchCall = HttpRouter.add(
   "*",
   "/api/*",
-  HttpServerResponse.jsonUnsafe({ _tag: "NotFound", message: "Cet appel n'existe pas" }, { status: 404 })
+  HttpServerResponse.jsonUnsafe({ _tag: "NotFound", message: says("This call does not exist") }, { status: 404 })
 )
 
 const Housekeeping = Layer.effectDiscard(Effect.gen(function*() {

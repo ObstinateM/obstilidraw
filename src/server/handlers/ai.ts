@@ -1,12 +1,13 @@
 import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden } from "../../shared/Api.ts"
+import { says } from "../../shared/messages.ts"
 import { Ai } from "../Ai.ts"
 import { requireAdmin, requireUser } from "../Identity.ts"
 
 const drawer = Effect.gen(function*() {
   const user = yield* requireUser("write")
-  if (user.role === "read") return yield* new Forbidden({ message: "Votre rôle ne permet pas d'utiliser l'IA" })
+  if (user.role === "read") return yield* new Forbidden({ message: says("Your role does not allow using the AI") })
   return user
 })
 
@@ -31,7 +32,7 @@ export const AiHandlers = HttpApiBuilder.group(Api, "ai", Effect.fn(function*(ha
     }),
     setSettings: Effect.fn(function*({ params, payload }) {
       // A leaked key could otherwise point the assistant, and the secret it sends, at another server.
-      if ((yield* CurrentCaller).key !== null) return yield* new Forbidden({ message: "Une clé ne peut pas changer ces réglages" })
+      if ((yield* CurrentCaller).key !== null) return yield* new Forbidden({ message: says("A key cannot change these settings") })
       yield* ai.setSettings(yield* ownerOf(params.scope, "write"), payload)
     })
   })

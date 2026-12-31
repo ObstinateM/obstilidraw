@@ -2,6 +2,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Context, Effect, Layer } from "effect"
 import { CurrentCaller, Forbidden, NotFound, Unauthorized } from "../shared/Api.ts"
 import { type Access as Level, allows, type Role, strongest } from "../shared/Domain.ts"
+import { says } from "../shared/messages.ts"
 import { DbLayer } from "./Db.ts"
 
 export interface DrawingAccess {
@@ -51,7 +52,7 @@ export class Access extends Context.Service<Access, {
 
       const drawing = Effect.fn("Access.drawing")(function*(id: string, need: Level) {
         const { key, link, user } = yield* CurrentCaller
-        const missing = new NotFound({ message: "Ce dessin n'existe pas ou ne vous est pas ouvert" })
+        const missing = new NotFound({ message: says("This drawing does not exist or is not open to you") })
         const rows = yield* sql<{
           collectionId: string
           deleted: boolean
@@ -85,16 +86,16 @@ export class Access extends Context.Service<Access, {
         const guestComments = user !== null || (unlocked && row.guestComments === true)
         if (!allows(access, need) || (need === "comment" && user === null && !guestComments)) {
           return yield* user === null
-            ? new Unauthorized({ message: "Connectez-vous pour faire cela" })
-            : new Forbidden({ message: "Vos droits sur ce dessin ne le permettent pas" })
+            ? new Unauthorized({ message: says("Sign in to do this") })
+            : new Forbidden({ message: says("Your rights on this drawing do not allow this") })
         }
         return { id, collectionId: row.collectionId, access, guestComments, own, viaLink: !allows(own, access) }
       }, Effect.catchTag("SqlError", Effect.die))
 
       const collection = Effect.fn("Access.collection")(function*(id: string, need: Level) {
         const access = yield* inCollection(id)
-        if (access === null) return yield* new NotFound({ message: "Cette collection n'existe pas ou ne vous est pas ouverte" })
-        if (!allows(access, need)) return yield* new Forbidden({ message: "Vos droits sur cette collection ne le permettent pas" })
+        if (access === null) return yield* new NotFound({ message: says("This collection does not exist or is not open to you") })
+        if (!allows(access, need)) return yield* new Forbidden({ message: says("Your rights on this collection do not allow this") })
         return access
       }, Effect.catchTag("SqlError", Effect.die))
 

@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
+import { t } from "../i18n.ts"
 import { Field } from "../ui.tsx"
 
 /** The address holds the search, so the box follows it when it changes from elsewhere. */
@@ -22,12 +23,12 @@ export const SearchBox = ({ onEnter }: { readonly onEnter?: () => void }) => {
   const go = (text: string) => {
     clearTimeout(timer.current)
     const next = text.trim()
-    const searching = window.location.pathname === "/recherche"
+    const searching = window.location.pathname === "/search"
     if (next === sent.current && (searching || next === "")) return
     if (next === "" && !searching) return
     sent.current = next
     void navigate({
-      to: "/recherche",
+      to: "/search",
       search: { ...(searching ? search : {}), q: next === "" ? undefined : next },
       replace: searching
     })
@@ -43,12 +44,12 @@ export const SearchBox = ({ onEnter }: { readonly onEnter?: () => void }) => {
       }}
     >
       <Field
-        label="Rechercher dans les titres, les dessins et les commentaires"
+        label={t("Search in titles, drawings and comments")}
         hidden
         icon="search"
         type="search"
         shortcut="/"
-        placeholder="Rechercher"
+        placeholder={t("Search")}
         value={value}
         onChange={(e) => {
           const text = e.target.value

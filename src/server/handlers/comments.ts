@@ -4,6 +4,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, Invalid, NotFound } from "../../shared/Api.ts"
 import { allows, type Comment, type Person, type Thread } from "../../shared/Domain.ts"
 import { colorFor, fold } from "../../shared/elements.ts"
+import { says } from "../../shared/messages.ts"
 import { Access } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { Rooms } from "../Rooms.ts"
@@ -29,7 +30,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       WHERE t.drawing_id = ${drawingId} AND (${only}::uuid IS NULL OR t.id = ${only}::uuid) ORDER BY k.created_at`
     const byThread = new Map<string, Array<Comment>>()
     for (const r of rows) {
-      const name = r.guestName ?? "Compte supprimé"
+      const name = r.guestName ?? says("Deleted account")
       const comment: Comment = {
         id: r.id,
         author: r.author ?? { id: "guest", name, color: colorFor(name) },
@@ -48,7 +49,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
   ) {
     const { user } = yield* CurrentCaller
     const guestName = user === null ? input.guestName?.trim() ?? "" : null
-    if (guestName === "") return yield* new Invalid({ message: "Indiquez votre nom" })
+    if (guestName === "") return yield* new Invalid({ message: says("Tell us your name") })
     const id = crypto.randomUUID()
     yield* sql`INSERT INTO comments (id, thread_id, user_id, guest_name, body, search_body)
       VALUES (${id}, ${threadId}, ${user?.id ?? null}, ${guestName}, ${input.body}, ${fold(input.body)})`
@@ -61,7 +62,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
     const rows = yield* sql<{ userId: string | null }>`
       SELECT (SELECT user_id FROM comments k WHERE k.thread_id = t.id ORDER BY created_at LIMIT 1) AS user_id
       FROM threads t WHERE t.id = ${threadId} AND t.drawing_id = ${drawingId}`
-    if (rows[0] === undefined) return yield* new NotFound({ message: "Ce fil n'existe plus" })
+    if (rows[0] === undefined) return yield* new NotFound({ message: says("This thread no longer exists") })
     return rows[0].userId
   })
 
@@ -74,7 +75,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       yield* access.drawing(params.id, "comment")
       const { user } = yield* CurrentCaller
       const count = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM threads WHERE drawing_id = ${params.id}`
-      if ((count[0]?.n ?? 0) >= MAX_THREADS) return yield* new Invalid({ message: "Ce dessin a trop de fils ouverts" })
+      if ((count[0]?.n ?? 0) >= MAX_THREADS) return yield* new Invalid({ message: says("This drawing has too many open threads") })
       const id = crypto.randomUUID()
       yield* sql.withTransaction(Effect.gen(function*() {
         yield* sql`INSERT INTO threads (id, drawing_id, element_id, x, y) VALUES (${id}, ${params.id}, ${payload.elementId}, ${payload.x}, ${payload.y})`
@@ -88,7 +89,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       yield* access.drawing(params.id, "comment")
       yield* mine(params.id, params.thread)
       const count = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM comments WHERE thread_id = ${params.thread}`
-      if ((count[0]?.n ?? 0) >= MAX_REPLIES) return yield* new Invalid({ message: "Ce fil est trop long : ouvrez-en un autre" })
+      if ((count[0]?.n ?? 0) >= MAX_REPLIES) return yield* new Invalid({ message: says("This thread is too long: open another one") })
       yield* sql.withTransaction(Effect.gen(function*() {
         yield* write(params.thread, payload)
         // An answer reopens the discussion.
@@ -99,7 +100,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
     resolve: Effect.fn(function*({ params, payload }) {
       yield* access.drawing(params.id, "comment")
       const { user } = yield* CurrentCaller
-      if (user === null) return yield* new Forbidden({ message: "Connectez-vous pour résoudre un fil" })
+      if (user === null) return yield* new Forbidden({ message: says("Sign in to resolve a thread") })
       yield* mine(params.id, params.thread)
       yield* sql`UPDATE threads SET resolved_at = ${payload.resolved ? new Date() : null}, resolved_by = ${payload.resolved ? user.id : null} WHERE id = ${params.thread}`
       yield* rooms.notify(params.id, "comments")
@@ -109,7 +110,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       const { user } = yield* CurrentCaller
       const author = yield* mine(params.id, params.thread)
       if (user === null || (author !== user.id && !allows(at.access, "manage"))) {
-        return yield* new Forbidden({ message: "Seule la personne qui a ouvert ce fil peut le supprimer" })
+        return yield* new Forbidden({ message: says("Only the person who opened this thread can delete it") })
       }
       yield* sql`DELETE FROM threads WHERE id = ${params.thread}`
       yield* rooms.notify(params.id, "comments")

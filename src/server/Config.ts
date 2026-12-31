@@ -1,4 +1,5 @@
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect"
+import { says } from "../shared/messages.ts"
 
 export interface StorageS3 {
   readonly kind: "s3"
@@ -75,7 +76,7 @@ export class AppConfig extends Context.Service<AppConfig, {
           issuer: issuer.value,
           clientId: yield* Config.String("OIDC_CLIENT_ID"),
           clientSecret: yield* Config.Redacted("OIDC_CLIENT_SECRET"),
-          label: yield* text("OIDC_LABEL", "Continuer avec le SSO"),
+          label: yield* text("OIDC_LABEL", says("Continue with SSO")),
           scopes: yield* text("OIDC_SCOPES", "openid email profile"),
           groupsClaim: yield* text("OIDC_GROUPS_CLAIM", "groups"),
           adminGroup: yield* text("OIDC_ADMIN_GROUP", ""),

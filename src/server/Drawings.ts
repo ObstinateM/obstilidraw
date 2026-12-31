@@ -7,6 +7,7 @@ import type {
 import { allows, emptyDeck } from "../shared/Domain.ts"
 import { difference, fileIds, fold, indexAfter, inOrder, searchText, textOf } from "../shared/elements.ts"
 import type { Peer } from "../shared/Protocol.ts"
+import { says } from "../shared/messages.ts"
 import { Access } from "./Access.ts"
 import { DbLayer } from "./Db.ts"
 import { requireUser } from "./Identity.ts"
@@ -194,7 +195,7 @@ export class Drawings extends Context.Service<Drawings, {
           if (rows.length === 0) return false
           yield* sql`INSERT INTO editors (drawing_id, user_id) VALUES (${id}, ${user.id})`
           yield* sql`INSERT INTO versions (id, drawing_id, summary, authors, elements, app_state) VALUES (
-            ${crypto.randomUUID()}, ${id}, ${elements.length === 0 ? "création" : describe([], elements)},
+            ${crypto.randomUUID()}, ${id}, ${elements.length === 0 ? says("created") : describe([], elements)},
             ${sql.json([user.name])}, ${sql.json(elements)}, ${sql.json(state)})`
           return true
         }))
@@ -237,7 +238,7 @@ export class Drawings extends Context.Service<Drawings, {
       /** The history shows what was erased before sharing, and undoing it is for the team: a link opens neither. */
       const inHouse = Effect.fnUntraced(function*(id: string, need: Level) {
         const at = yield* access.drawing(id, need)
-        if (!allows(at.own, need)) return yield* new Forbidden({ message: "Le lien public ne permet pas cela" })
+        if (!allows(at.own, need)) return yield* new Forbidden({ message: says("The public link does not allow this") })
       })
 
       const copyFiles = Effect.fnUntraced(function*(from: string, to: string) {
@@ -282,7 +283,7 @@ export class Drawings extends Context.Service<Drawings, {
           elements: Array<Element>; appState: Record<string, unknown>
         }>`SELECT * FROM versions WHERE id = ${version} AND drawing_id = ${id}`
         const row = rows[0]
-        if (row === undefined) return yield* new NotFound({ message: "Cette version n'existe plus" })
+        if (row === undefined) return yield* new NotFound({ message: says("This version no longer exists") })
         return row
       })
 
@@ -290,7 +291,7 @@ export class Drawings extends Context.Service<Drawings, {
         const user = yield* requireUser()
         const { key } = yield* CurrentCaller
         const q = fold(input.q.trim())
-        if (q.length < 2) return yield* new Invalid({ message: "Tapez au moins deux lettres" })
+        if (q.length < 2) return yield* new Invalid({ message: says("Type at least two letters") })
         const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`
         if (input.collectionId !== undefined) yield* access.collection(input.collectionId, "read")
         const only = input.collectionId ?? key?.collectionId ?? null
@@ -334,7 +335,7 @@ export class Drawings extends Context.Service<Drawings, {
           for (const r of rows) {
             hits.push({
               drawingId: r.id, title: r.title, collectionName: r.collectionName, kind: "comment", elementId: null, text: r.body, rev: r.rev,
-              author: r.author ?? { id: "guest", name: r.guestName ?? "Invité", color: "#e9ecef" }
+              author: r.author ?? { id: "guest", name: r.guestName ?? says("Guest"), color: "#e9ecef" }
             })
           }
         }
@@ -391,7 +392,7 @@ export class Drawings extends Context.Service<Drawings, {
           yield* requireUser("write")
           yield* inHouse(id, "edit")
           const rows = yield* sql`SELECT 1 FROM drawings WHERE id = ${id} AND deleted_at IS NOT NULL`
-          if (rows.length === 0) return yield* new Invalid({ message: "Mettez d'abord ce dessin à la corbeille" })
+          if (rows.length === 0) return yield* new Invalid({ message: says("Put this drawing in the trash first") })
           yield* removeForever([id])
         }, Effect.catchTag("SqlError", Effect.die)),
         emptyTrash: Effect.gen(function*() {
@@ -436,8 +437,9 @@ export class Drawings extends Context.Service<Drawings, {
           const user = yield* requireUser("write")
           yield* inHouse(id, "edit")
           const row = yield* oneVersion(id, version)
-          const when = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }).format(row.createdAt)
-          return yield* rooms.restore(id, row.elements, row.appState, `Retour à la version du ${when}`, { id: user.id, name: user.name })
+          // Pages put this date in the language and the time zone of the reader.
+          const name = says("Back to the version: {when}", { when: row.createdAt.toISOString() })
+          return yield* rooms.restore(id, row.elements, row.appState, name, { id: user.id, name: user.name })
         }, Effect.catchTag("SqlError", Effect.die)),
         copyVersion: Effect.fn("Drawings.copyVersion")(function*(id, version) {
           yield* inHouse(id, "read")
@@ -448,14 +450,14 @@ export class Drawings extends Context.Service<Drawings, {
         search,
         putFile: Effect.fn("Drawings.putFile")(function*(id, fileId, file) {
           yield* access.drawing(id, "edit")
-          if (!/^[\w-]{1,100}$/.test(fileId)) return yield* new Invalid({ message: "Identifiant d'image invalide" })
-          if (!IMAGE_TYPES.includes(file.mime)) return yield* new Invalid({ message: "Ce type d'image n'est pas accepté" })
-          if (file.data.length > MAX_FILE) return yield* new Invalid({ message: "Image trop lourde : 20 Mo au plus" })
+          if (!/^[\w-]{1,100}$/.test(fileId)) return yield* new Invalid({ message: says("This image id is not valid") })
+          if (!IMAGE_TYPES.includes(file.mime)) return yield* new Invalid({ message: says("This type of image is not accepted") })
+          if (file.data.length > MAX_FILE) return yield* new Invalid({ message: says("This image is too large: 20 MB at most") })
           const known = yield* sql`SELECT 1 FROM files WHERE drawing_id = ${id} AND id = ${fileId}`
           if (known.length > 0) return
           const total = yield* sql<{ size: number }>`SELECT coalesce(sum(size), 0)::float8 AS size FROM files WHERE drawing_id = ${id}`
           if ((total[0]?.size ?? 0) + file.data.length > MAX_FILES) {
-            return yield* new Invalid({ message: "Les images de ce dessin sont trop lourdes : 300 Mo au plus en tout" })
+            return yield* new Invalid({ message: says("The images of this drawing are too large: 300 MB at most in all") })
           }
           // Copies share the stored object, so nobody may ever be able to choose its address.
           const key = `files/${id}/${crypto.randomUUID()}`
@@ -467,7 +469,7 @@ export class Drawings extends Context.Service<Drawings, {
         file: Effect.fn("Drawings.file")(function*(id, fileId) {
           yield* access.drawing(id, "read")
           const rows = yield* sql<{ mime: string; storageKey: string }>`SELECT mime, storage_key FROM files WHERE drawing_id = ${id} AND id = ${fileId}`
-          if (rows[0] === undefined) return yield* new NotFound({ message: "Image introuvable" })
+          if (rows[0] === undefined) return yield* new NotFound({ message: says("This image cannot be found") })
           return { mime: rows[0].mime, data: yield* storage.get(rows[0].storageKey).pipe(Effect.orDie) }
         }, Effect.catchTag("SqlError", Effect.die)),
         filesFor: Effect.fn("Drawings.filesFor")(function*(id, elements) {

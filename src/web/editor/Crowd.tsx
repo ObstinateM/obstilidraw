@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { Person } from "../../shared/Domain.ts"
+import { plural, rich, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import { Avatar, Button, tip, useSay } from "../ui.tsx"
 import type { ExcalidrawImperativeAPI } from "./excalidraw.ts"
@@ -32,8 +33,8 @@ export const useArrivals = (crowd: ReadonlyArray<Person>, connected: boolean) =>
       known.current = now
       const came = Array.from(now).filter(([id]) => !before.has(id)).map(([, name]) => name)
       const left = Array.from(before).filter(([id]) => !now.has(id)).map(([, name]) => name)
-      if (came.length > 0) say(`${came.join(", ")} ${came.length > 1 ? "viennent" : "vient"} d'arriver`)
-      if (left.length > 0) say(`${left.join(", ")} ${left.length > 1 ? "ont" : "a"} quitté le dessin`)
+      if (came.length > 0) say(plural(came.length, "{names} has joined", "{names} have joined", { names: came.join(", ") }))
+      if (left.length > 0) say(plural(left.length, "{names} has left the drawing", "{names} have left the drawing", { names: left.join(", ") }))
     }, SETTLED)
     return () => clearTimeout(timer)
   }, [crowd, connected, say])
@@ -101,9 +102,9 @@ export const Faces = ({ crowd, following, max = 4 }: { readonly crowd: ReadonlyA
             key={p.id}
             type="button"
             className="face"
-            aria-label={on ? `Ne plus suivre ${p.name}` : `Suivre ${p.name}`}
+            aria-label={on ? t("Stop following {name}", { name: p.name }) : t("Follow {name}", { name: p.name })}
             aria-pressed={on}
-            {...tip(p.name, on ? "Cliquez pour ne plus suivre" : "Cliquez pour suivre son curseur")}
+            {...tip(p.name, on ? t("Click to stop following") : t("Click to follow their pointer"))}
             onClick={() => following.toggle(p.id)}
           >
             <Avatar person={p} live named />
@@ -121,8 +122,8 @@ export const FollowFrame = ({ following }: { readonly following: Following }) =>
     <div className="follow-frame" style={{ color: following.person.color }}>
       <div className="floating" role="status">
         <Icon name="eye" />
-        <span>Vous suivez <strong>{following.person.name}</strong></span>
-        <Button onClick={following.stop}>Arrêter</Button>
+        <span>{rich("You are following {name}", { name: <strong>{following.person.name}</strong> })}</span>
+        <Button onClick={following.stop}>{t("Stop")}</Button>
       </div>
     </div>
   )

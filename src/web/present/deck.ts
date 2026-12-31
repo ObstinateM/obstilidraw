@@ -1,5 +1,6 @@
 import type { Deck, Element, Slide } from "../../shared/Domain.ts"
 import { alive, type Box, bounds, boxOf } from "../../shared/elements.ts"
+import { t } from "../i18n.ts"
 
 export interface SlideView {
   /** Id of the frame, or WHOLE. */
@@ -42,13 +43,13 @@ export const slidesOf = (deck: Deck, elements: ReadonlyArray<Element>): Array<Sl
   const saved = new Map(deck.slides.map((s) => [s.frameId, s.notes]))
   const frames = readingOrder(framesOf(elements))
   if (frames.length === 0) {
-    return [{ id: WHOLE, title: "Dessin entier", notes: saved.get(WHOLE) ?? "", box: wholeBox(elements) }]
+    return [{ id: WHOLE, title: t("Whole drawing"), notes: saved.get(WHOLE) ?? "", box: wholeBox(elements) }]
   }
   const views = new Map(frames.map((f, i): [string, SlideView] => {
     const name = typeof f["name"] === "string" ? f["name"].trim() : ""
     return [f.id, {
       id: f.id,
-      title: name === "" ? `Cadre ${i + 1}` : name,
+      title: name === "" ? t("Frame {n}", { n: i + 1 }) : name,
       notes: saved.get(f.id) ?? "",
       box: { x: f.x, y: f.y, width: f.width, height: f.height }
     }]

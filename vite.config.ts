@@ -19,7 +19,7 @@ const noCdn: Plugin = {
   }
 }
 
-/** Two tools of the editor carry names that nobody would look for in French. */
+/** In French, two tools of the editor carry names that nobody would look for. */
 const NAMES = [[/autoshape:"Dessiner pour[^"]*"/, 'autoshape:"Reconnaître les formes"'], [/bucketfill:"Remplissage[^"]*"/, 'bucketfill:"Pot de peinture"']] as const
 const clearNames: Plugin = {
   name: "clear-names",
@@ -50,8 +50,8 @@ export default defineConfig({
       manifest: {
         name: "Obstilidraw",
         short_name: "Obstilidraw",
-        description: "Dessins Excalidraw, chez vous",
-        lang: "fr",
+        description: "Excalidraw drawings, on your own server",
+        lang: "en",
         start_url: "/",
         display: "standalone",
         background_color: "#ffffff",
@@ -64,8 +64,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        // The Chinese font alone weighs 12 MB, and translations other than French are never asked for.
-        globIgnores: ["**/fonts/Xiaolai/**", "**/assets/*-[A-Z][A-Z]-*.js"],
+        // The Chinese font alone weighs 12 MB, and the languages the interface does not speak are never asked for.
+        globIgnores: ["**/fonts/Xiaolai/**", "**/assets/!(fr)-[A-Z][A-Z]-*.js"],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/mcp/, /^\/e\//],

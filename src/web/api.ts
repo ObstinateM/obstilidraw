@@ -2,6 +2,7 @@ import { Cause, Effect, Exit } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Api } from "../shared/Api.ts"
+import { heard, t } from "./i18n.ts"
 
 /** The share link this tab was opened with. It goes along with every call. */
 let link: string | null = null
@@ -34,12 +35,12 @@ export const run = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> => {
   if (Exit.isSuccess(exit)) return exit.value
   const error = Cause.squash(exit.cause) as { _tag?: string; message?: string; reason?: { _tag?: string } }
   const kind = KINDS.find((k) => k === error._tag)
-  if (kind !== undefined) throw new ApiError(kind, error.message ?? "")
+  if (kind !== undefined) throw new ApiError(kind, heard(error.message ?? ""))
   if (!navigator.onLine || error.reason?._tag === "TransportError") {
-    throw new ApiError("Offline", "Le serveur est injoignable. Vérifiez votre connexion.")
+    throw new ApiError("Offline", t("The server cannot be reached. Check your connection."))
   }
   console.error(error)
-  throw new ApiError("Unknown", "Quelque chose a échoué. Réessayez dans un instant.")
+  throw new ApiError("Unknown", t("Something went wrong. Try again in a moment."))
 }
 
 /** Address of a binary route, with the share link when there is one. */
@@ -57,9 +58,9 @@ export const raw = async (path: string, init: RequestInit = {}): Promise<Respons
   try {
     response = await fetch(path, init)
   } catch {
-    throw new ApiError("Offline", "Le serveur est injoignable. Vérifiez votre connexion.")
+    throw new ApiError("Offline", t("The server cannot be reached. Check your connection."))
   }
   if (response.ok) return response
   const body = (await response.json().catch(() => ({}))) as { _tag?: string; message?: string }
-  throw new ApiError(KINDS.find((k) => k === body._tag) ?? "Unknown", body.message ?? "Quelque chose a échoué. Réessayez dans un instant.")
+  throw new ApiError(KINDS.find((k) => k === body._tag) ?? "Unknown", body.message === undefined ? t("Something went wrong. Try again in a moment.") : heard(body.message))
 }

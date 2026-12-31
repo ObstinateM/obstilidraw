@@ -5,6 +5,7 @@ import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse 
 import { CurrentCaller, Forbidden, Invalid, NotFound, Unauthorized } from "../shared/Api.ts"
 import type { Element } from "../shared/Domain.ts"
 import { alive, bounds, type Box, boxOf, indexAfter, textOf } from "../shared/elements.ts"
+import { says } from "../shared/messages.ts"
 import { Access } from "./Access.ts"
 import { LooseElement, nonce, repairElements } from "./Archive.ts"
 import { AppConfig } from "./Config.ts"
@@ -897,9 +898,9 @@ const KeyOnly = HttpRouter.middleware<{ provides: CurrentCaller }>()(
     return (httpEffect) =>
       Effect.gen(function*() {
         const request = yield* HttpServerRequest.HttpServerRequest
-        if (request.headers["authorization"] === undefined) return refuse("Une clé d'API est nécessaire", "")
+        if (request.headers["authorization"] === undefined) return refuse(says("An API key is needed"), "")
         const caller = yield* Effect.option(identity.identify(request))
-        if (Option.isNone(caller) || caller.value.key === null) return refuse("Cette clé d'API n'est pas valable", ` error="invalid_token"`)
+        if (Option.isNone(caller) || caller.value.key === null) return refuse(says("This API key is not valid"), ` error="invalid_token"`)
         return yield* httpEffect.pipe(
           Effect.provideService(CurrentCaller, { ...caller.value, link: null }),
           Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(20))

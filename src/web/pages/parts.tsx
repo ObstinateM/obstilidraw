@@ -1,12 +1,13 @@
 import { type ComponentProps, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react"
 import type { Access, Role } from "../../shared/Domain.ts"
 import { raw } from "../api.ts"
+import { LANGUAGES, otherLang, setLang, t } from "../i18n.ts"
 import { Icon, type IconName } from "../icons.tsx"
 import { type LocalDrawing, localDrawings, onLocalChange } from "../offline.ts"
 import { Button, copyText, Empty, Field, Select, useSay } from "../ui.tsx"
 
-export const ROLES: Record<Role, string> = { admin: "Admin", edit: "Édition", read: "Lecture" }
-export const RIGHTS: Record<Access, string> = { read: "Lecture", comment: "Lecture", edit: "Édition", manage: "Gestion" }
+export const ROLES: Record<Role, string> = { admin: t("Admin"), edit: t("Editor"), read: t("Reader") }
+export const RIGHTS: Record<Access, string> = { read: t("Can view"), comment: t("Can view"), edit: t("Can edit"), manage: t("Can manage") }
 
 const narrow = window.matchMedia("(max-width: 800px)")
 const watchNarrow = (f: () => void) => {
@@ -73,7 +74,7 @@ export const PageHead = ({ title, children, actions, echo = false }: {
 
 export const Problem = ({ error, retry }: { readonly error: Error; readonly retry: () => unknown }) => (
   <Empty title={error.message}>
-    <Button icon="redo" onClick={() => void retry()}>Réessayer</Button>
+    <Button icon="redo" onClick={() => void retry()}>{t("Try again")}</Button>
   </Empty>
 )
 
@@ -114,6 +115,11 @@ export const Table = ({ label, columns, rows }: {
   </div>
 )
 
+/** For pages without a menu. */
+export const OtherLanguage = () => (
+  <Button kind="ghost" className="language" lang={otherLang} onClick={() => setLang(otherLang)}>{LANGUAGES[otherLang]}</Button>
+)
+
 /** For addresses outside the router: files to download, sign-in, documentation. */
 export const FileLink = ({ href, icon, children, download = true }: {
   readonly href: string
@@ -127,7 +133,7 @@ export const FileLink = ({ href, icon, children, download = true }: {
   </a>
 )
 
-export const CopyButton = ({ text, done, label = "Copier", kind = "soft" }: {
+export const CopyButton = ({ text, done, label = t("Copy"), kind = "soft" }: {
   readonly text: string
   readonly done: string
   readonly label?: string
@@ -149,12 +155,12 @@ export const CopyButton = ({ text, done, label = "Copier", kind = "soft" }: {
             setCopied((n) => n + 1)
             say(done)
           },
-          () => say.error(new Error("Le navigateur a refusé la copie. Sélectionnez le texte et copiez-le à la main."))
+          () => say.error(new Error(t("The browser refused to copy. Select the text and copy it by hand.")))
         )}
     >
       <span className="swap">
         <span aria-hidden={copied > 0}><Icon name="copy" />{label}</span>
-        <span aria-hidden={copied === 0} className={copied > 0 ? "drawn" : ""}><Icon name="check" />Copié</span>
+        <span aria-hidden={copied === 0} className={copied > 0 ? "drawn" : ""}><Icon name="check" />{t("Copied")}</span>
       </span>
     </Button>
   )

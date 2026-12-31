@@ -4,6 +4,7 @@ import type { Drawing, Element, Person, Thread, User } from "../../shared/Domain
 import { boxOf, fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
 import { ago } from "../format.ts"
+import { named, t } from "../i18n.ts"
 import { people as peopleQuery, refresh } from "../queries.ts"
 import { Avatar, Bones, Button, Empty, Notice, Select, tip, useSay } from "../ui.tsx"
 import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView } from "./excalidraw.ts"
@@ -30,14 +31,14 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
   useEffect(() => api.onChange(() => redraw((n) => n + 1)), [api])
   // Deleted elements too: their threads keep pointing to where they were.
   const elements = new Map(fromExcalidraw(api.getSceneElementsIncludingDeleted()).map((e) => [e.id, e]))
-  const shown = threads.filter((t) => t.resolvedAt === null || t.id === active)
+  const shown = threads.filter((x) => x.resolvedAt === null || x.id === active)
 
   // A thread opened from the list may be off screen.
   useEffect(() => {
-    const t = threads.find((x) => x.id === active)
-    if (t === undefined) return
+    const thread = threads.find((x) => x.id === active)
+    if (thread === undefined) return
     const s = api.getAppState()
-    const p = spot(t, new Map(fromExcalidraw(api.getSceneElementsIncludingDeleted()).map((e) => [e.id, e])))
+    const p = spot(thread, new Map(fromExcalidraw(api.getSceneElementsIncludingDeleted()).map((e) => [e.id, e])))
     const at = place({ scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value }, p.x, p.y)
     if (at.left < 40 || at.top < 60 || at.left > s.width - 40 || at.top > s.height - 60) {
       api.updateScene({ appState: { scrollX: s.width / 2 / s.zoom.value - p.x, scrollY: s.height / 2 / s.zoom.value - p.y } })
@@ -46,19 +47,19 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
 
   return (
     <div className="pins">
-      {shown.map((t) => {
-        const p = spot(t, elements)
-        const author = t.comments[0]?.author
+      {shown.map((thread) => {
+        const p = spot(thread, elements)
+        const author = thread.comments[0]?.author
         if (author === undefined) return null
         return (
           <button
-            key={t.id}
+            key={thread.id}
             type="button"
-            className={`pin ${t.id === active ? "on" : ""} ${t.resolvedAt === null ? "" : "done"}`}
+            className={`pin ${thread.id === active ? "on" : ""} ${thread.resolvedAt === null ? "" : "done"}`}
             style={{ ...place(view, p.x, p.y), background: author.color }}
-            aria-label={`Fil de ${author.name}`}
-            {...tip(author.name, t.comments[0]?.body)}
-            onClick={() => onPick(t.id)}
+            aria-label={t("Thread by {name}", { name: named(author.name) })}
+            {...tip(named(author.name), thread.comments[0]?.body)}
+            onClick={() => onPick(thread.id)}
           >
             {author.name.charAt(0).toUpperCase()}
           </button>
@@ -69,7 +70,7 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
         <button
           type="button"
           className="placing"
-          aria-label="Choisir l'endroit du commentaire"
+          aria-label={t("Choose where the comment goes")}
           onClick={(e) => {
             const box = e.currentTarget.getBoundingClientRect()
             // Activated from the keyboard, there is no position: the centre of the screen will do.
@@ -158,7 +159,7 @@ const Composer = ({ action, autoFocus = false, guestName, label, onCancel, onSen
           value={text}
           // biome-ignore lint/a11y/noAutofocus: opened by an explicit action
           autoFocus={autoFocus}
-          placeholder={guestName === null ? "@ pour prévenir quelqu'un" : ""}
+          placeholder={guestName === null ? t("@ to tell someone") : ""}
           onChange={(e) => {
             setText(e.target.value)
             setPick(0)
@@ -189,7 +190,7 @@ const Composer = ({ action, autoFocus = false, guestName, label, onCancel, onSen
       )}
       <div className="row">
         <Button type="submit" kind="primary" busy={busy} disabled={text.trim() === ""}>{action}</Button>
-        {onCancel !== undefined && <Button onClick={onCancel}>Annuler</Button>}
+        {onCancel !== undefined && <Button onClick={onCancel}>{t("Cancel")}</Button>}
       </div>
     </form>
   )
@@ -210,17 +211,17 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
   const [filter, setFilter] = useState("open")
   const people = usePeople(user !== null)
   const say = useSay()
-  if (threads.isPending) return online ? <Bones rows={3} faces /> : <p className="muted">Les commentaires demandent une connexion.</p>
+  if (threads.isPending) return online ? <Bones rows={3} faces /> : <p className="muted">{t("Comments need a connection.")}</p>
   if (threads.isError) return <p className="muted">{threads.error.message}</p>
   const all = threads.data
-  const opened = all.filter((t) => t.resolvedAt === null)
+  const opened = all.filter((x) => x.resolvedAt === null)
   const lists: Record<string, ReadonlyArray<Thread>> = {
     open: opened,
-    done: all.filter((t) => t.resolvedAt !== null),
-    me: opened.filter((t) => t.mentionsMe)
+    done: all.filter((x) => x.resolvedAt !== null),
+    me: opened.filter((x) => x.mentionsMe)
   }
   // The thread on screen stays in the list whatever the filter: it may just have been resolved.
-  const shown = (lists[filter] ?? opened).concat(all.filter((t) => t.id === active && !(lists[filter] ?? opened).includes(t))).toReversed()
+  const shown = (lists[filter] ?? opened).concat(all.filter((x) => x.id === active && !(lists[filter] ?? opened).includes(x))).toReversed()
   const name = guestName === null ? {} : { guestName }
   const attempt = (job: Promise<unknown>, done: string) => job.then(() => refresh("threads", "drawings")).then(() => say(done), say.error)
 
@@ -228,20 +229,20 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
     <>
       <div className="row">
         <Select
-          label="Filtrer les fils"
+          label={t("Filter the threads")}
           value={filter}
           className="select grow"
-          options={[["open", `Ouverts (${opened.length})`], ["done", `Résolus (${lists["done"]!.length})`], ...(user === null ? [] : [["me", `Me mentionnent (${lists["me"]!.length})`] as const])]}
+          options={[["open", t("Open ({n})", { n: opened.length })], ["done", t("Resolved ({n})", { n: lists["done"]!.length })], ...(user === null ? [] : [["me", t("Mentioning me ({n})", { n: lists["me"]!.length })] as const])]}
           onPick={setFilter}
         />
-        {mayComment && <Button icon="plus" aria-label="Nouveau commentaire" className={draft === null ? "" : "on"} onClick={() => onDraft(draft === null ? { placing: true } : null)} />}
+        {mayComment && <Button icon="plus" aria-label={t("New comment")} className={draft === null ? "" : "on"} onClick={() => onDraft(draft === null ? { placing: true } : null)} />}
       </div>
-      {draft?.placing === true && <Notice>Touchez le dessin à l'endroit à commenter.</Notice>}
+      {draft?.placing === true && <Notice>{t("Click the drawing where you want to comment.")}</Notice>}
       {draft?.placing === false && (
         <article className="thread on">
           <Composer
-            label="Nouveau commentaire"
-            action="Envoyer"
+            label={t("New comment")}
+            action={t("Send")}
             people={people}
             guestName={guestName}
             autoFocus
@@ -258,34 +259,34 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
         </article>
       )}
       {shown.length === 0 && draft === null && (
-        <Empty title={filter === "open" ? "Aucun fil ouvert" : "Rien ici"}>
+        <Empty title={filter === "open" ? t("No open threads") : t("Nothing here")}>
           {mayComment && filter === "open" && (
-            <Button icon="chat" onClick={() => onDraft({ placing: true })}>Commenter un endroit</Button>
+            <Button icon="chat" onClick={() => onDraft({ placing: true })}>{t("Comment on a place")}</Button>
           )}
         </Empty>
       )}
-      {shown.map((t) => (
-        <article key={t.id} className={`thread ${t.id === active ? "on" : ""}`}>
-          {t.comments.map((c) => (
+      {shown.map((thread) => (
+        <article key={thread.id} className={`thread ${thread.id === active ? "on" : ""}`}>
+          {thread.comments.map((c) => (
             <div key={c.id} className="comment">
               <Avatar person={c.author} size={32} named />
               <div className="grow">
-                <div className="small"><strong>{c.author.name}</strong> <span className="muted">{c.guest ? "sans compte, " : ""}{ago(c.createdAt)}</span></div>
+                <div className="small"><strong>{named(c.author.name)}</strong> <span className="muted">{c.guest ? t("without an account, {when}", { when: ago(c.createdAt) }) : ago(c.createdAt)}</span></div>
                 <Body text={c.body} people={people} />
               </div>
             </div>
           ))}
-          {t.id === active
+          {thread.id === active
             ? (
               <>
                 {mayComment && (
                   <Composer
-                    label="Répondre"
-                    action="Envoyer"
+                    label={t("Reply")}
+                    action={t("Send")}
                     people={people}
                     guestName={guestName}
                     onSend={async (body, mentions) => {
-                      await run(server.comments.reply({ params: { id: drawing.id, thread: t.id }, payload: { body, mentions, ...name } }))
+                      await run(server.comments.reply({ params: { id: drawing.id, thread: thread.id }, payload: { body, mentions, ...name } }))
                       await refresh("threads", "drawings")
                     }}
                   />
@@ -293,27 +294,27 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
                 {user !== null && mayComment && (
                   <div className="row">
                     <Button
-                      icon={t.resolvedAt === null ? "check" : "undo"}
-                      onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: t.id }, payload: { resolved: t.resolvedAt === null } })), t.resolvedAt === null ? "Fil résolu" : "Fil rouvert")}
+                      icon={thread.resolvedAt === null ? "check" : "undo"}
+                      onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: thread.id }, payload: { resolved: thread.resolvedAt === null } })), thread.resolvedAt === null ? t("Thread resolved") : t("Thread open again"))}
                     >
-                      {t.resolvedAt === null ? "Résoudre" : "Rouvrir"}
+                      {thread.resolvedAt === null ? t("Resolve") : t("Open again")}
                     </Button>
-                    {(t.comments[0]?.author.id === user.id || drawing.access === "manage") && (
+                    {(thread.comments[0]?.author.id === user.id || drawing.access === "manage") && (
                       <Button
                         kind="ghost"
                         icon="trash"
-                        aria-label="Supprimer le fil"
-                        onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: t.id } })), "Fil supprimé").then(() => onActive(null))}
+                        aria-label={t("Delete the thread")}
+                        onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: thread.id } })), t("Thread deleted")).then(() => onActive(null))}
                       />
                     )}
                   </div>
                 )}
               </>
             )
-            : <div><Button onClick={() => onActive(t.id)}>{mayComment ? "Répondre" : "Voir sur le dessin"}</Button></div>}
+            : <div><Button onClick={() => onActive(thread.id)}>{mayComment ? t("Reply") : t("See on the drawing")}</Button></div>}
         </article>
       ))}
-      {!mayComment && <p className="muted small">{user === null ? "Ce lien ne permet pas de commenter." : "Vos droits ne permettent pas de commenter."}</p>}
+      {!mayComment && <p className="muted small">{user === null ? t("This link does not allow comments.") : t("Your rights do not allow comments.")}</p>}
     </>
   )
 }

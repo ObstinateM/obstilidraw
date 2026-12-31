@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { move, type SlideView } from "./deck.ts"
 import { type Show, Slide } from "./Slide.tsx"
+import { t } from "../i18n.ts"
 
 const focusOn = (list: HTMLOListElement | null, id: string) =>
   list?.querySelector<HTMLElement>(`[data-slide="${CSS.escape(id)}"]`)?.focus()
@@ -40,7 +41,7 @@ export const SlideList = ({ current, onOrder, onPick, show, slides }: {
     } else if (onOrder !== undefined) {
       refocus.current = slide.id
       onOrder(move(slides, index, index + step))
-      setSaid(`${slide.title} : position ${index + step + 1} sur ${slides.length}`)
+      setSaid(t("{title}: position {n} of {total}", { title: slide.title, n: index + step + 1, total: slides.length }))
     }
   }
   const over = (id: string) => {

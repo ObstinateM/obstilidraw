@@ -1,0 +1,178 @@
+/**
+ * Everything the server says to people. It always answers in English, so the API,
+ * the logs and the assistants read one language, and the pages translate what they
+ * receive with this same file.
+ */
+/** Names the server gives by itself, next to those people choose. */
+export const NAMES = {
+  "Drafts": "Brouillons",
+  "Shared with me": "Partagés avec moi",
+  "An admin": "Un admin",
+  "Deleted account": "Compte supprimé",
+  "Guest": "Invité",
+  "Continue with SSO": "Continuer avec le SSO",
+  "Folder {path}": "Dossier {path}",
+  "S3, bucket {name}": "S3, compartiment {name}"
+} as const satisfies Readonly<Record<string, string>>
+
+export const SERVER = {
+  ...NAMES,
+
+  // Versions
+  "created": "création",
+  "1 added": "1 ajouté",
+  "{n} added": "{n} ajoutés",
+  "1 changed": "1 modifié",
+  "{n} changed": "{n} modifiés",
+  "1 deleted": "1 supprimé",
+  "{n} deleted": "{n} supprimés",
+  "no visible change": "aucun changement visible",
+  "Back to the version: {when}": "Retour à la version : {when}",
+
+  // Who may do what
+  "This API key cannot be read": "Clé d'API illisible",
+  "This API key is unknown or revoked": "Clé d'API inconnue ou révoquée",
+  "An API key is needed": "Une clé d'API est nécessaire",
+  "This API key is not valid": "Cette clé d'API n'est pas valable",
+  "Sign in to continue": "Connectez-vous pour continuer",
+  "Sign in to do this": "Connectez-vous pour faire cela",
+  "Sign in to resolve a thread": "Connectez-vous pour résoudre un fil",
+  "This key can only read": "Cette clé ne permet que la lecture",
+  "This key is limited to one collection": "Cette clé est limitée à une collection",
+  "A key cannot manage keys": "Une clé ne peut pas gérer les clés",
+  "A key cannot change these settings": "Une clé ne peut pas changer ces réglages",
+  "Only for admins": "Réservé aux admins",
+  "Your rights on this drawing do not allow this": "Vos droits sur ce dessin ne le permettent pas",
+  "Your rights on this collection do not allow this": "Vos droits sur cette collection ne le permettent pas",
+  "Your role does not allow creating a collection": "Votre rôle ne permet pas de créer une collection",
+  "Your role does not allow using the AI": "Votre rôle ne permet pas d'utiliser l'IA",
+  "The public link does not allow this": "Le lien public ne permet pas cela",
+  "Your drafts stay private": "Vos brouillons restent privés",
+  "Only the person who opened this thread can delete it": "Seule la personne qui a ouvert ce fil peut le supprimer",
+  "This library belongs to someone else": "Cette bibliothèque appartient à quelqu'un d'autre",
+  "Ask someone in the team to share this drawing": "Demandez à une personne de l'équipe de partager ce dessin",
+  "This person has more rights than you on this drawing": "Cette personne a plus de droits que vous sur ce dessin",
+  "This person has no account: ask an admin to invite them, or send them the public link": "Cette personne n'a pas de compte : demandez à un admin de l'inviter, ou envoyez-lui le lien public",
+  "You cannot give more rights than your own": "Vous ne pouvez pas donner plus de droits que les vôtres",
+  "Ask another admin to change your own account": "Demandez à un autre admin de changer votre propre compte",
+  "The server expects pages opened from {origin}": "Le serveur attend des pages ouvertes depuis {origin}",
+  "The server expects pages opened from {origin}. If you use another address, set it in PUBLIC_URL.": "Le serveur attend des pages ouvertes depuis {origin}. Si vous utilisez une autre adresse, indiquez-la dans PUBLIC_URL.",
+
+  // What does not exist
+  "This drawing does not exist": "Ce dessin n'existe pas",
+  "This drawing does not exist or is not open to you": "Ce dessin n'existe pas ou ne vous est pas ouvert",
+  "This element no longer exists": "Cet élément n'existe plus",
+  "This version no longer exists": "Cette version n'existe plus",
+  "This collection does not exist": "Cette collection n'existe pas",
+  "This collection does not exist or is not open to you": "Cette collection n'existe pas ou ne vous est pas ouverte",
+  "Unknown collection": "Collection inconnue",
+  "This account does not exist": "Ce compte n'existe pas",
+  "This thread no longer exists": "Ce fil n'existe plus",
+  "This library does not exist": "Cette bibliothèque n'existe pas",
+  "This key no longer exists": "Cette clé n'existe plus",
+  "This backup no longer exists": "Cette sauvegarde n'existe plus",
+  "This call does not exist": "Cet appel n'existe pas",
+  "This image cannot be found": "Image introuvable",
+  "This link has expired or was revoked": "Ce lien a expiré ou a été révoqué",
+  "This invitation is no longer pending": "Cette invitation n'est plus en attente",
+  "This invitation has expired or was already used": "Cette invitation a expiré ou a déjà servi",
+
+  // Accounts
+  "Check the fields: a valid e-mail address, and a password of at least 10 characters": "Vérifiez les champs : une adresse e-mail valide, et un mot de passe de 10 caractères au moins",
+  "Accounts with a password are turned off on this instance": "Les comptes avec mot de passe sont désactivés sur cette instance",
+  "The address or the password does not match": "L'adresse ou le mot de passe ne correspond pas",
+  "Too many attempts. Wait five minutes.": "Trop d'essais. Attendez cinq minutes.",
+  "The first account already exists. Sign in.": "Le premier compte existe déjà. Connectez-vous.",
+  "An account already exists with this address. Sign in.": "Un compte existe déjà avec cette adresse. Connectez-vous.",
+  "Your account is disabled. An admin can enable it again.": "Votre compte a été désactivé. Un admin peut le réactiver.",
+  "Your account has no password here": "Votre compte n'a pas de mot de passe ici",
+  "This is not your current password": "Ce n'est pas votre mot de passe actuel",
+  "This person signs in with SSO: their password is changed there": "Cette personne se connecte avec le SSO : son mot de passe se change là-bas",
+  "This link has expired or was already used. Ask an admin for another one.": "Ce lien a expiré ou a déjà servi. Demandez-en un autre à un admin.",
+  "This is not the right password": "Ce n'est pas le bon mot de passe",
+  "This password cannot be read": "Mot de passe illisible",
+  "This address is not valid": "Cette adresse n'est pas valide",
+  "This person already has an account": "Cette personne a déjà un compte",
+
+  // Drawings
+  "Type at least two letters": "Tapez au moins deux lettres",
+  "Put this drawing in the trash first": "Mettez d'abord ce dessin à la corbeille",
+  "This image id is not valid": "Identifiant d'image invalide",
+  "This type of image is not accepted": "Ce type d'image n'est pas accepté",
+  "This image is too large: 20 MB at most": "Image trop lourde : 20 Mo au plus",
+  "This image cannot be read or is too large: 20 MB at most": "Image illisible ou trop lourde : 20 Mo au plus",
+  "The images of this drawing are too large: 300 MB at most in all": "Les images de ce dessin sont trop lourdes : 300 Mo au plus en tout",
+  "A WebSocket connection is expected": "Une connexion WebSocket est attendue",
+  "Tell us your name": "Indiquez votre nom",
+  "This drawing has too many open threads": "Ce dessin a trop de fils ouverts",
+  "This thread is too long: open another one": "Ce fil est trop long : ouvrez-en un autre",
+  "Move or delete its drawings first, those in the trash included": "Déplacez ou supprimez d'abord ses dessins, y compris dans la corbeille",
+  "The expiry date is already past": "La date d'expiration est déjà passée",
+
+  // Files and archives
+  "This file is not a readable Excalidraw drawing": "Ce fichier n'est pas un dessin Excalidraw lisible",
+  "This file is not a readable Excalidraw library": "Ce fichier n'est pas une bibliothèque Excalidraw lisible",
+  "This library is empty": "Cette bibliothèque est vide",
+  "This type of file is not accepted": "Ce type de fichier n'est pas accepté",
+  "This image cannot be read": "Image illisible",
+  "This file cannot be read or is too large: 200 MB at most": "Fichier illisible ou trop lourd : 200 Mo au plus",
+  "Path refused": "Chemin refusé",
+  "The archive could not be written: {why}": "L'archive n'a pas pu être écrite : {why}",
+  "The archive is over 4 GB or 65,000 files, the limit of the zip format": "L'archive dépasse 4 Go ou 65 000 fichiers, la limite du format zip",
+  "Too many files in the archive: {n} at most": "Trop de fichiers dans l'archive : {n} au plus",
+  "The archive is too large once opened: {n} MB at most": "Archive trop lourde une fois ouverte : {n} Mo au plus",
+  "This zip archive cannot be read or is damaged": "Archive zip illisible ou abîmée",
+  "Zip archives over 4 GB are not accepted": "Les archives zip de plus de 4 Go ne sont pas acceptées",
+  "Archives protected with a password are not accepted": "Les archives protégées par un mot de passe ne sont pas acceptées",
+  "This archive uses an unknown compression": "Cette archive utilise une compression inconnue",
+  "Damaged file in the archive: {name}": "Fichier abîmé dans l'archive : {name}",
+
+  // Storage and backups
+  "The S3 storage does not answer": "Le stockage S3 ne répond pas",
+  "The S3 storage answered {status}": "Le stockage S3 a répondu {status}",
+  "The data folder cannot be read": "Le dossier de données est illisible",
+  "The storage did not give back what it was given": "Le stockage n'a pas rendu ce qui lui a été confié",
+  "The storage does not answer: {why}": "Le stockage ne répond pas : {why}",
+  "The backup failed: {why}": "La sauvegarde n'a pas abouti : {why}",
+  "The backup could not be read: {why}": "La sauvegarde n'a pas pu être lue : {why}",
+  "The restore failed, nothing was replaced: {why}": "La restauration n'a pas abouti, rien n'a été remplacé : {why}",
+  "the database refused an operation": "la base de données a refusé une opération",
+  "Incomplete backup: {name} is missing": "Sauvegarde incomplète : il manque {name}",
+  "This file is not a backup this version of Obstilidraw can read": "Ce fichier n'est pas une sauvegarde lisible par cette version d'Obstilidraw",
+  "Incomplete backup: some tables are missing": "Sauvegarde incomplète : il manque des tables",
+  "Incomplete backup: the table {name} has lost rows": "Sauvegarde incomplète : la table {name} a perdu des lignes",
+  "Incomplete backup: {name} is damaged": "Sauvegarde incomplète : {name} est abîmé",
+  "This backup comes from a newer version of Obstilidraw": "Cette sauvegarde vient d'une version plus récente d'Obstilidraw",
+  "This backup holds a path that is refused": "Cette sauvegarde contient un chemin refusé",
+
+  // Assistant
+  "The service address must start with https://": "L'adresse du service doit commencer par https://",
+  "The service address must start with http:// or https://": "L'adresse du service doit commencer par http:// ou https://",
+  "This address is not public: ask an admin to set it for the instance": "Cette adresse n'est pas publique : demandez à un admin de la régler pour l'instance",
+  "This address cannot be found or is not public": "Cette adresse est introuvable ou n'est pas publique",
+  "The AI service refuses the key: check it in the settings": "Le service d'IA refuse la clé : vérifiez-la dans les réglages",
+  "The AI account has no credit left": "Le crédit du compte d'IA est épuisé",
+  "The AI service gets too many requests: try again in a minute": "Le service d'IA reçoit trop de demandes : réessayez dans une minute",
+  "The AI service cannot be reached: check its address in the settings": "Le service d'IA est injoignable : vérifiez son adresse dans les réglages",
+  "The AI service refuses the request: check that the model “{model}” exists and that the address is right": "Le service d'IA refuse la demande : vérifiez que le modèle « {model} » existe et que l'adresse est la bonne",
+  "The AI service refused to answer this request": "Le service d'IA a refusé de répondre à cette demande",
+  "The AI service is down: try again later": "Le service d'IA est en panne : réessayez plus tard",
+  "The AI service gave an answer that cannot be read": "Le service d'IA a donné une réponse illisible",
+  "The AI service did not answer within 90 seconds": "Le service d'IA n'a pas répondu en 90 secondes",
+  "No AI key is set": "Aucune clé d'IA n'est réglée",
+  "The AI could not make this diagram: describe it another way": "L'IA n'a pas su faire ce diagramme : décrivez-le autrement",
+  "The image must be a PNG of 6 MB at most": "L'image doit être un PNG de 6 Mo au plus",
+  "The AI did not return a complete page: try with a smaller area": "L'IA n'a pas rendu une page complète : essayez avec une zone plus petite",
+  "Say which model to use": "Indiquez le modèle à utiliser",
+  "The service address is too long": "L'adresse du service est trop longue",
+  "Give the key again: it is not sent to another address without you": "Redonnez la clé : elle ne part pas vers une autre adresse sans vous",
+  "This key holds characters that are not allowed": "Cette clé contient des caractères interdits",
+  "Give the key of the service": "Donnez la clé du service"
+} as const satisfies Readonly<Record<string, string>>
+
+type Names<K extends string> = K extends `${string}{${infer Name}}${infer Rest}` ? Name | Names<Rest> : never
+/** One of the sentences above, with its holes filled in. */
+export const says = <K extends keyof typeof SERVER>(
+  key: K,
+  ...[values]: [Names<K>] extends [never] ? [] : [values: { readonly [N in Names<K>]: string | number }]
+): string => key.replace(/\{(\w+)\}/g, (_, name: string) => String((values as Readonly<Record<string, string | number>> | undefined)?.[name] ?? ""))

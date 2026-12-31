@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, NotFound } from "../../shared/Api.ts"
 import type { ApiKey } from "../../shared/Domain.ts"
+import { says } from "../../shared/messages.ts"
 import { Access } from "../Access.ts"
 import { sha256, token } from "../Crypto.ts"
 import { DbLayer } from "../Db.ts"
@@ -11,7 +12,7 @@ import { requireUser } from "../Identity.ts"
 /** Keys are managed by people in person: a leaked key must not be able to make others. */
 const inPerson = Effect.gen(function*() {
   const user = yield* requireUser()
-  if ((yield* CurrentCaller).key !== null) return yield* new Forbidden({ message: "Une clé ne peut pas gérer les clés" })
+  if ((yield* CurrentCaller).key !== null) return yield* new Forbidden({ message: says("A key cannot manage keys") })
   return user
 })
 
@@ -38,7 +39,7 @@ export const KeysHandlers = HttpApiBuilder.group(Api, "keys", Effect.fn(function
     revoke: Effect.fn(function*({ params }) {
       const user = yield* inPerson
       const rows = yield* sql`DELETE FROM api_keys WHERE id = ${params.id} AND (user_id = ${user.id} OR ${user.role === "admin"}) RETURNING id`
-      if (rows.length === 0) return yield* new NotFound({ message: "Cette clé n'existe plus" })
+      if (rows.length === 0) return yield* new NotFound({ message: says("This key no longer exists") })
     }, Effect.catchTag("SqlError", Effect.die))
   })
 })).pipe(Layer.provide([DbLayer, Access.layer]))

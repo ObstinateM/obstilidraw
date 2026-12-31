@@ -25,7 +25,7 @@ docker compose up -d
 
 Open <http://localhost:3000> and create your account. **The first account is the admin**, so do it right away if other people can reach the server.
 
-Then invite people from the page Équipe: you get a link to send them, and they choose their own password.
+Then invite people from the page Team: you get a link to send them, and they choose their own password.
 
 **Opening it from another device?** Tell it the address people type, in a `.env` file next to `docker-compose.yml`, then run `docker compose up -d` again:
 
@@ -37,7 +37,7 @@ On the internet, put a reverse proxy with HTTPS in front (Caddy, Traefik, nginx.
 
 **Updating** is `docker compose pull && docker compose up -d`. The database is updated at startup.
 
-**Lost password?** An admin makes a new link in Équipe. If you are the only admin:
+**Lost password?** An admin makes a new link in Team. If you are the only admin:
 
 ```bash
 docker compose exec obstilidraw node src/server/reset-password.ts you@example.com
@@ -45,7 +45,7 @@ docker compose exec obstilidraw node src/server/reset-password.ts you@example.co
 
 ## Features
 
-The interface is in French only for now.
+The interface is in English and in French. It follows the browser, and the menu of your account changes it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/home-dark.png">
@@ -134,7 +134,7 @@ Choose before you start: files are not moved from one to the other.
 | `OIDC_ISSUER` | none | Exactly as the provider writes it, final slash included |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none | |
 | `PASSWORD_LOGIN` | `false` with single sign-on | `true` keeps accounts with a password next to it |
-| `OIDC_LABEL` | `Continuer avec le SSO` | Text of the button |
+| `OIDC_LABEL` | `Continue with SSO` | Text of the button |
 | `OIDC_OPEN` | `false` | Let in anybody the provider accepts, without an invitation |
 | `OIDC_DEFAULT_ROLE` | `edit` | Their role: `edit` or `read` |
 | `OIDC_ADMIN_GROUP`, `OIDC_EDITOR_GROUP`, `OIDC_READER_GROUP` | none | Members get in with this role, without an invitation |
@@ -154,7 +154,7 @@ Choose before you start: files are not moved from one to the other.
 
 ## API and MCP
 
-Create a key in Réglages, API et MCP. It is read-only or read-write, for every collection you see or only one. Send it as `Authorization: Bearer <key>`. The reference is at `/api/v1/docs` on your instance, and its OpenAPI description at `/api/v1/openapi.json`.
+Create a key in Settings, API and MCP. It is read-only or read-write, for every collection you see or only one. Send it as `Authorization: Bearer <key>`. The reference is at `/api/v1/docs` on your instance, and its OpenAPI description at `/api/v1/openapi.json`.
 
 The MCP server is at `/mcp` (Streamable HTTP), with the same keys.
 

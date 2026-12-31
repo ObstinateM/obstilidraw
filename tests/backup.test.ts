@@ -91,6 +91,10 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       const before = yield* users()
       const [saved] = yield* sql<{ key: string }>`SELECT storage_key AS key FROM files`
 
+      // As version 0.3 would have saved it.
+      yield* sql`UPDATE collections SET name = 'Brouillons' WHERE personal_of = ${a.user.id}`
+      yield* sql`UPDATE versions SET summary = '1 ajouté, 2 modifiés, 3 supprimés' WHERE drawing_id = ${made.id}`
+
       const backup = yield* backups.create
       assert.isNull(yield* settings.get("backupError", null))
       const content = unzipSync(yield* backups.read(backup.key))
@@ -111,6 +115,9 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
 
       const back = yield* a.as(drawings.get(made.id))
       assert.strictEqual(back.title, "Été à la plage")
+      assert.strictEqual(back.collectionName, "Drafts")
+      const summaries = yield* sql<{ summary: string }>`SELECT DISTINCT summary FROM versions WHERE drawing_id = ${made.id}`
+      assert.deepStrictEqual(summaries.map((v) => v.summary), ["1 added, 2 changed, 3 deleted"])
       assert.strictEqual(back.elements.find((e) => e.id === "two")?.["text"], words)
       assert.deepStrictEqual(new Uint8Array((yield* a.as(drawings.file(made.id, "img"))).data), PNG)
       yield* Effect.flip(a.as(drawings.get(later.id)))
@@ -118,7 +125,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       assert.strictEqual((yield* b.call("/instance")).status, 401)
       const strip = (rows: ReadonlyArray<{ row: string }>) => rows.map((r) => ({ ...JSON.parse(r.row), last_seen_at: null }))
       assert.deepStrictEqual(strip(yield* users()), strip(before))
-      assert.isTrue((yield* backups.list).some((x) => x.key.includes("avant-restauration")))
+      assert.isTrue((yield* backups.list).some((x) => x.key.includes("before-restore")))
       yield* Effect.flip(rooms.current(later.id))
     }))
 

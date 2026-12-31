@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, Invalid, NotFound } from "../../shared/Api.ts"
 import { type Access as Level, allows, type Member, type Person, type ShareLink, strongest } from "../../shared/Domain.ts"
+import { says } from "../../shared/messages.ts"
 import { Access } from "../Access.ts"
 import { hashPassword, token } from "../Crypto.ts"
 import { DbLayer } from "../Db.ts"
@@ -33,7 +34,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
   const mayShare = Effect.fnUntraced(function*(id: string) {
     const user = yield* requireUser("write")
     const at = yield* access.drawing(id, "edit")
-    if (at.viaLink) return yield* new Forbidden({ message: "Demandez à une personne de l'équipe de partager ce dessin" })
+    if (at.viaLink) return yield* new Forbidden({ message: says("Ask someone in the team to share this drawing") })
     return { user, at }
   })
 
@@ -41,7 +42,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
   const mayTouch = Effect.fnUntraced(function*(id: string, member: string, at: Level) {
     const rows = yield* sql<{ access: Level }>`SELECT access FROM drawing_members WHERE drawing_id = ${id} AND user_id = ${member}`
     if (rows[0] !== undefined && !allows(at, rows[0].access)) {
-      return yield* new Forbidden({ message: "Cette personne a plus de droits que vous sur ce dessin" })
+      return yield* new Forbidden({ message: says("This person has more rights than you on this drawing") })
     }
   })
 
@@ -82,7 +83,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
         return { invite: null }
       }
       if (user.role !== "admin") {
-        return yield* new Forbidden({ message: "Cette personne n'a pas de compte : demandez à un admin de l'inviter, ou envoyez-lui le lien public" })
+        return yield* new Forbidden({ message: says("This person has no account: ask an admin to invite them, or send them the public link") })
       }
       return {
         invite: yield* invites.create({
@@ -92,7 +93,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
     }, Effect.catchTag("SqlError", Effect.die)),
     setMember: Effect.fn(function*({ params, payload }) {
       const { at } = yield* mayShare(params.id)
-      if (!allows(at.access, payload.access)) return yield* new Forbidden({ message: "Vous ne pouvez pas donner plus de droits que les vôtres" })
+      if (!allows(at.access, payload.access)) return yield* new Forbidden({ message: says("You cannot give more rights than your own") })
       yield* mayTouch(params.id, params.user, at.access)
       yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access) VALUES (${params.id}, ${params.user}, ${payload.access})
         ON CONFLICT (drawing_id, user_id) DO UPDATE SET access = excluded.access`
@@ -116,7 +117,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
     setLink: Effect.fn(function*({ params, payload }) {
       const { user } = yield* mayShare(params.id)
       if (payload.expiresAt !== null && payload.expiresAt.getTime() < Date.now()) {
-        return yield* new Invalid({ message: "La date d'expiration est déjà passée" })
+        return yield* new Invalid({ message: says("The expiry date is already past") })
       }
       const password = typeof payload.password === "string" ? yield* hashPassword(payload.password) : null
       const keep = payload.password === undefined
@@ -139,7 +140,7 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
       const rows = yield* sql<LinkRow>`SELECT l.* FROM share_links l JOIN drawings d ON d.id = l.drawing_id
         WHERE l.token = ${params.token} AND d.deleted_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())`
       const row = rows[0]
-      if (row === undefined) return yield* new NotFound({ message: "Ce lien a expiré ou a été révoqué" })
+      if (row === undefined) return yield* new NotFound({ message: says("This link has expired or was revoked") })
       const locked = row.passwordHash !== null && !(link?.token === row.token && link.unlocked(row.id, row.passwordHash))
       return { drawingId: locked ? null : row.drawingId, locked, access: row.access, guestComments: row.guestComments }
     }, Effect.catchTag("SqlError", Effect.die))

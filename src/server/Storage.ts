@@ -1,5 +1,6 @@
 import { AwsClient } from "aws4fetch"
 import { Context, Data, Effect, FileSystem, Layer, Path, Redacted } from "effect"
+import { says } from "../shared/messages.ts"
 import { AppConfig } from "./Config.ts"
 
 export class StorageError extends Data.TaggedError("StorageError")<{ readonly message: string; readonly cause?: unknown }> {}
@@ -36,7 +37,7 @@ export class Storage extends Context.Service<Storage, {
       const call = (url: string, init: RequestInit) =>
         Effect.tryPromise({
           try: () => client.fetch(url, { ...init, signal: AbortSignal.timeout(60_000) }),
-          catch: (cause) => new StorageError({ message: "Le stockage S3 ne répond pas", cause })
+          catch: (cause) => new StorageError({ message: says("The S3 storage does not answer"), cause })
         }).pipe(
           Effect.flatMap((res) =>
             res.ok
@@ -44,14 +45,14 @@ export class Storage extends Context.Service<Storage, {
               : Effect.promise(() => res.text().catch(() => "")).pipe(
                 Effect.flatMap((body) => {
                   const code = /<Code>([^<]+)/.exec(body)?.[1] ?? ""
-                  return Effect.fail(new StorageError({ message: `Le stockage S3 a répondu ${res.status} ${code}`.trim() }))
+                  return Effect.fail(new StorageError({ message: says("The S3 storage answered {status}", { status: `${res.status} ${code}`.trim() }) }))
                 })
               )
           )
         )
 
       return Storage.of({
-        label: `S3, compartiment ${storage.bucket}`,
+        label: says("S3, bucket {name}", { name: storage.bucket }),
         put: (key, body, mime) =>
           call(`${root}/${path(key)}`, { method: "PUT", body: body as BodyInit, headers: { "content-type": mime } }).pipe(Effect.asVoid),
         get: (key) =>
@@ -84,10 +85,10 @@ export class Storage extends Context.Service<Storage, {
 const disk = Effect.fnUntraced(function*(root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const fail = (cause: unknown) => new StorageError({ message: "Le dossier de données est illisible", cause })
+  const fail = (cause: unknown) => new StorageError({ message: says("The data folder cannot be read"), cause })
   const at = (key: string) => path.join(root, ...key.split("/"))
   return Storage.of({
-    label: `Dossier ${root}`,
+    label: says("Folder {path}", { path: root }),
     put: (key, body) =>
       fs.makeDirectory(path.dirname(at(key)), { recursive: true }).pipe(
         Effect.andThen(fs.writeFile(at(key), body)),

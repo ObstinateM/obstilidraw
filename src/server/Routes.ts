@@ -6,6 +6,7 @@ import { CurrentCaller, Forbidden, Invalid, NotFound, type Unauthorized } from "
 import { allows, type Element } from "../shared/Domain.ts"
 import { alive, boxOf, colorFor } from "../shared/elements.ts"
 import { ClientMessageJson, type ServerMessage, ServerMessageJson } from "../shared/Protocol.ts"
+import { says } from "../shared/messages.ts"
 import { Access } from "./Access.ts"
 import { AppConfig } from "./Config.ts"
 import { attempts, checkPassword } from "./Crypto.ts"
@@ -37,7 +38,7 @@ const param = (name: string) =>
 
 const drawingId = Effect.gen(function*() {
   const id = yield* param("id")
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return yield* new NotFound({ message: "Ce dessin n'existe pas" })
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return yield* new NotFound({ message: says("This drawing does not exist") })
   return id
 })
 const query = Effect.map(HttpServerRequest.HttpServerRequest, (r) => new URL(r.url, "http://local").searchParams)
@@ -100,7 +101,7 @@ const FileRoutes = HttpRouter.addAll(Effect.gen(function*() {
       const request = yield* HttpServerRequest.HttpServerRequest
       const id = yield* drawingId
       yield* access.drawing(id, "edit")
-      const body = yield* request.arrayBuffer.pipe(Effect.mapError(() => new Invalid({ message: "Image illisible ou trop lourde : 20 Mo au plus" })))
+      const body = yield* request.arrayBuffer.pipe(Effect.mapError(() => new Invalid({ message: says("This image cannot be read or is too large: 20 MB at most") })))
       yield* drawings.putFile(id, yield* param("file"), {
         mime: (request.headers["content-type"] ?? "").split(";")[0]!.trim(),
         data: new Uint8Array(body)
@@ -136,7 +137,7 @@ const FileRoutes = HttpRouter.addAll(Effect.gen(function*() {
       const data = yield* remember(`${id}:${rev}:${dark}:${target}`, Effect.gen(function*() {
         const s = yield* scene(id)
         const element = s.elements.find((e) => e.id === target)
-        if (element === undefined) return yield* new NotFound({ message: "Cet élément n'existe plus" })
+        if (element === undefined) return yield* new NotFound({ message: says("This element no longer exists") })
         const b = boxOf(element)
         const width = Math.max(b.width + 160, 420)
         const height = width * 0.5
@@ -208,7 +209,7 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
   const cookie = { httpOnly: true, secure, sameSite: "lax" as const, path: "/" }
   const tries = attempts(20)
   const refused = (reason: string) =>
-    HttpServerResponse.redirect(`/connexion?refus=${reason}`).pipe(HttpServerResponse.expireCookieUnsafe(LOGIN_COOKIE, { path: "/" }))
+    HttpServerResponse.redirect(`/sign-in?refused=${reason}`).pipe(HttpServerResponse.expireCookieUnsafe(LOGIN_COOKIE, { path: "/" }))
 
   /** A form about passwords: it answers with the page to go to, and a session. */
   const form = <S extends Schema.Top & { readonly DecodingServices: never }, R>(
@@ -218,7 +219,7 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
   ) =>
     HttpRouter.route("POST", path, Effect.gen(function*() {
       const input = yield* HttpServerRequest.schemaBodyJson(schema).pipe(
-        Effect.mapError(() => new Invalid({ message: "Vérifiez les champs : une adresse e-mail valide, et un mot de passe de 10 caractères au moins" }))
+        Effect.mapError(() => new Invalid({ message: says("Check the fields: a valid e-mail address, and a password of at least 10 characters") }))
       )
       const { session, to } = yield* open(input)
       return HttpServerResponse.jsonUnsafe({ to }).pipe(
@@ -235,7 +236,7 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
     form("/auth/reset", Schema.Struct({ token: Schema.String, password: NewPassword }), passwords.reset),
     form("/auth/change", Schema.Struct({ current: Typed, password: NewPassword }), Effect.fnUntraced(function*(input) {
       const caller = yield* identity.identify(yield* HttpServerRequest.HttpServerRequest)
-      if (caller.user === null || caller.key !== null) return yield* new Forbidden({ message: "Connectez-vous pour continuer" })
+      if (caller.user === null || caller.key !== null) return yield* new Forbidden({ message: says("Sign in to continue") })
       return yield* passwords.change(caller.user.id, input)
     })),
     HttpRouter.route("GET", "/auth/login", Effect.gen(function*() {
@@ -243,7 +244,7 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
       if (oidc === null) {
         const invite = q.get("invite")
         return HttpServerResponse.redirect(
-          invite === null ? `/connexion?to=${encodeURIComponent(localPath(q.get("to")))}` : `/invitation/${encodeURIComponent(invite)}`
+          invite === null ? `/sign-in?to=${encodeURIComponent(localPath(q.get("to")))}` : `/invitation/${encodeURIComponent(invite)}`
         )
       }
       const { pending, url } = yield* login.start(localPath(q.get("to")), q.get("invite"))
@@ -277,15 +278,15 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
       const rows = yield* sql<{ id: string; passwordHash: string | null }>`
         SELECT id, password_hash FROM share_links WHERE token = ${token} AND (expires_at IS NULL OR expires_at > now())`.pipe(Effect.orDie)
       const link = rows[0]
-      if (link === undefined || link.passwordHash === null) return answer(404, "Ce lien a expiré ou a été révoqué")
-      if (!tries.take(token, now)) return answer(429, "Trop d'essais. Attendez cinq minutes.")
-      if (!(yield* checkPassword(password, link.passwordHash))) return answer(422, "Ce n'est pas le bon mot de passe")
+      if (link === undefined || link.passwordHash === null) return answer(404, says("This link has expired or was revoked"))
+      if (!tries.take(token, now)) return answer(429, says("Too many attempts. Wait five minutes."))
+      if (!(yield* checkPassword(password, link.passwordHash))) return answer(422, says("This is not the right password"))
       tries.forget(token)
       return HttpServerResponse.empty().pipe(
         HttpServerResponse.setCookieUnsafe(linkCookie(link.id), identity.unlockValue(link.id, link.passwordHash), { ...cookie, maxAge: "7 days" })
       )
     }).pipe(
-      Effect.catch(() => Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Mot de passe illisible" }, { status: 422 })))
+      Effect.catch(() => Effect.succeed(HttpServerResponse.jsonUnsafe({ message: says("This password cannot be read") }, { status: 422 })))
     ))
   ]
 })).pipe(Layer.provide([Login.layer, Passwords.layer, Identity.layer, DbLayer]))
@@ -305,12 +306,12 @@ const LiveRoute = HttpRouter.addAll(Effect.gen(function*() {
     HttpRouter.route("GET", "/api/v1/drawings/:id/live", guarded(Effect.gen(function*() {
       const request = yield* HttpServerRequest.HttpServerRequest
       const from = request.headers["origin"]
-      if (from !== undefined && from !== origin) return yield* new Forbidden({ message: `Le serveur attend des pages ouvertes depuis ${origin}` })
+      if (from !== undefined && from !== origin) return yield* new Forbidden({ message: says("The server expects pages opened from {origin}", { origin }) })
       const id = yield* drawingId
       const { user } = yield* CurrentCaller
       const granted = yield* access.drawing(id, "read").pipe(Effect.option)
-      const socket = yield* request.upgrade.pipe(Effect.mapError(() => new Invalid({ message: "Une connexion WebSocket est attendue" })))
-      const guestName = ((yield* query).get("name") ?? "").trim().slice(0, 60) || "Invité"
+      const socket = yield* request.upgrade.pipe(Effect.mapError(() => new Invalid({ message: says("A WebSocket connection is expected") })))
+      const guestName = ((yield* query).get("name") ?? "").trim().slice(0, 60) || says("Guest")
       const peerId = crypto.randomUUID()
 
       yield* Effect.scoped(Effect.gen(function*() {
@@ -319,7 +320,7 @@ const LiveRoute = HttpRouter.addAll(Effect.gen(function*() {
         const writer = yield* socket.writer
         const write = (message: ServerMessage) => encodeMessage(message).pipe(Effect.orDie, Effect.flatMap((m) => writer.write(m)))
         if (Option.isNone(granted)) {
-          yield* write({ _tag: "Denied", reason: "Ce dessin n'existe pas ou ne vous est pas ouvert" })
+          yield* write({ _tag: "Denied", reason: says("This drawing does not exist or is not open to you") })
           return yield* writer.write(new Socket.CloseEvent(4403, "denied"))
         }
         const joined = yield* rooms.join(

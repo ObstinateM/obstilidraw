@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, Invalid } from "../../shared/Api.ts"
 import { type Access as Level, type Collection, type Member, type Person, strongest } from "../../shared/Domain.ts"
+import { says } from "../../shared/messages.ts"
 import { Access } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireUser } from "../Identity.ts"
@@ -63,7 +64,7 @@ export const CollectionsHandlers = HttpApiBuilder.group(Api, "collections", Effe
     yield* requireUser("write")
     yield* access.collection(id, "manage")
     const rows = yield* sql`SELECT 1 FROM collections WHERE id = ${id} AND personal_of IS NOT NULL`
-    if (rows.length > 0) return yield* new Forbidden({ message: "Vos brouillons restent privés" })
+    if (rows.length > 0) return yield* new Forbidden({ message: says("Your drafts stay private") })
   })
 
   return handlers.handleAll({
@@ -71,8 +72,8 @@ export const CollectionsHandlers = HttpApiBuilder.group(Api, "collections", Effe
     create: Effect.fn(function*({ payload }) {
       const user = yield* requireUser("write")
       const { key } = yield* CurrentCaller
-      if (user.role === "read") return yield* new Forbidden({ message: "Votre rôle ne permet pas de créer une collection" })
-      if (key !== null && key.collectionId !== null) return yield* new Forbidden({ message: "Cette clé est limitée à une collection" })
+      if (user.role === "read") return yield* new Forbidden({ message: says("Your role does not allow creating a collection") })
+      if (key !== null && key.collectionId !== null) return yield* new Forbidden({ message: says("This key is limited to one collection") })
       const id = crypto.randomUUID()
       yield* sql.withTransaction(Effect.gen(function*() {
         yield* sql`INSERT INTO collections (id, name, team_access, created_by) VALUES (${id}, ${payload.name}, ${payload.teamAccess}, ${user.id})`
@@ -92,7 +93,7 @@ export const CollectionsHandlers = HttpApiBuilder.group(Api, "collections", Effe
       yield* team(params.id)
       const rows = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM drawings WHERE collection_id = ${params.id}`
       if ((rows[0]?.n ?? 0) > 0) {
-        return yield* new Invalid({ message: "Déplacez ou supprimez d'abord ses dessins, y compris dans la corbeille" })
+        return yield* new Invalid({ message: says("Move or delete its drawings first, those in the trash included") })
       }
       yield* sql`DELETE FROM collections WHERE id = ${params.id}`
     }, Effect.catchTag("SqlError", Effect.die)),

@@ -8,6 +8,7 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns"
 import { BlockList, isIP, type LookupFunction } from "node:net"
 import { Invalid, Upstream } from "../shared/Api.ts"
 import type { AiSettings } from "../shared/Domain.ts"
+import { says } from "../shared/messages.ts"
 import { AppConfig } from "./Config.ts"
 import { DbLayer } from "./Db.ts"
 import { Settings, StoredAi } from "./Settings.ts"
@@ -62,9 +63,9 @@ const parse = (text: string): URL | null => (URL.canParse(text) ? new URL(text) 
 /** Why this address is refused for an ordinary user, or null. Names are checked again when connecting. */
 export const refusedUrl = (text: string): string | null => {
   const url = parse(text)
-  if (url === null || url.protocol !== "https:" || url.username !== "" || url.password !== "") return "L'adresse du service doit commencer par https://"
+  if (url === null || url.protocol !== "https:" || url.username !== "" || url.password !== "") return says("The service address must start with https://")
   const host = url.hostname.replace(/^\[|\]$/g, "")
-  return isIP(host) !== 0 && !isPublicAddress(host) ? "Cette adresse n'est pas publique : demandez à un admin de la régler pour l'instance" : null
+  return isIP(host) !== 0 && !isPublicAddress(host) ? says("This address is not public: ask an admin to set it for the instance") : null
 }
 
 const reachable = (text: string, resolve: Resolver = dnsLookup) =>
@@ -75,7 +76,7 @@ const reachable = (text: string, resolve: Resolver = dnsLookup) =>
     if (isIP(host.replace(/^\[|\]$/g, "")) !== 0) return
     yield* Effect.callback<void, Invalid>((resume) => {
       publicLookup(resolve)(host, { all: true }, (error) =>
-        resume(error === null ? Effect.void : Effect.fail(new Invalid({ message: "Cette adresse est introuvable ou n'est pas publique" }))))
+        resume(error === null ? Effect.void : Effect.fail(new Invalid({ message: says("This address cannot be found or is not public") }))))
     })
   })
 
@@ -170,21 +171,21 @@ export const pngOf = (base64: string): Uint8Array | null => {
 const explain = (error: AiError.AiError, model: string): string => {
   switch (error.reason._tag) {
     case "AuthenticationError":
-      return "Le service d'IA refuse la clé : vérifiez-la dans les réglages"
+      return says("The AI service refuses the key: check it in the settings")
     case "QuotaExhaustedError":
-      return "Le crédit du compte d'IA est épuisé"
+      return says("The AI account has no credit left")
     case "RateLimitError":
-      return "Le service d'IA reçoit trop de demandes : réessayez dans une minute"
+      return says("The AI service gets too many requests: try again in a minute")
     case "NetworkError":
-      return "Le service d'IA est injoignable : vérifiez son adresse dans les réglages"
+      return says("The AI service cannot be reached: check its address in the settings")
     case "InvalidRequestError":
-      return `Le service d'IA refuse la demande : vérifiez que le modèle « ${model} » existe et que l'adresse est la bonne`
+      return says("The AI service refuses the request: check that the model “{model}” exists and that the address is right", { model })
     case "ContentPolicyError":
-      return "Le service d'IA a refusé de répondre à cette demande"
+      return says("The AI service refused to answer this request")
     case "InternalProviderError":
-      return "Le service d'IA est en panne : réessayez plus tard"
+      return says("The AI service is down: try again later")
     default:
-      return "Le service d'IA a donné une réponse illisible"
+      return says("The AI service gave an answer that cannot be read")
   }
 }
 
@@ -222,7 +223,7 @@ export class Ai extends Context.Service<Ai, {
         const own = yield* ownOf(userId)
         if (own !== null) return { ...own, trusted: false }
         const shared = (yield* settings.get("ai", null)) ?? environment
-        if (shared === null) return yield* new Invalid({ message: "Aucune clé d'IA n'est réglée" })
+        if (shared === null) return yield* new Invalid({ message: says("No AI key is set") })
         return { ...shared, trusted: true }
       })
 
@@ -261,7 +262,7 @@ export class Ai extends Context.Service<Ai, {
           Effect.provide(modelOf(chosen, maxTokens)),
           Effect.timeoutOrElse({
             duration: "90 seconds",
-            orElse: () => Effect.fail(new Upstream({ message: "Le service d'IA n'a pas répondu en 90 secondes" }))
+            orElse: () => Effect.fail(new Upstream({ message: says("The AI service did not answer within 90 seconds") }))
           }),
           // The full error holds the request: only its kind is logged.
           Effect.catchTag("AiError", (e) =>
@@ -290,12 +291,12 @@ export class Ai extends Context.Service<Ai, {
               kind
             )
             if ("mermaid" in second) return second.mermaid
-            return yield* new Upstream({ message: "L'IA n'a pas su faire ce diagramme : décrivez-le autrement" })
+            return yield* new Upstream({ message: says("The AI could not make this diagram: describe it another way") })
           }))
         }),
         code: Effect.fn("Ai.code")(function*(userId, image, texts) {
           const png = pngOf(image)
-          if (png === null) return yield* new Invalid({ message: "L'image doit être un PNG de 6 Mo au plus" })
+          if (png === null) return yield* new Invalid({ message: says("The image must be a PNG of 6 MB at most") })
           return yield* withModel(userId, 32_000, Effect.fnUntraced(function*(ask) {
             const html = sealHtml(yield* ask([
               { role: "system", content: CODE_SYSTEM },
@@ -307,7 +308,7 @@ export class Ai extends Context.Service<Ai, {
                 ]
               }
             ]))
-            if (html === null) return yield* new Upstream({ message: "L'IA n'a pas rendu une page complète : essayez avec une zone plus petite" })
+            if (html === null) return yield* new Upstream({ message: says("The AI did not return a complete page: try with a smaller area") })
             return html
           }))
         }),
@@ -325,23 +326,23 @@ export class Ai extends Context.Service<Ai, {
           if (input.key === null) return yield* write(null)
           const model = input.model.trim()
           const baseUrl = input.baseUrl.trim()
-          if (model === "" || model.length > 200) return yield* new Invalid({ message: "Indiquez le modèle à utiliser" })
-          if (baseUrl.length > 500) return yield* new Invalid({ message: "L'adresse du service est trop longue" })
+          if (model === "" || model.length > 200) return yield* new Invalid({ message: says("Say which model to use") })
+          if (baseUrl.length > 500) return yield* new Invalid({ message: says("The service address is too long") })
           if (baseUrl !== "") {
             if (owner.scope === "mine") yield* reachable(baseUrl)
             else if (!["http:", "https:"].includes(parse(baseUrl)?.protocol ?? "")) {
-              return yield* new Invalid({ message: "L'adresse du service doit commencer par http:// ou https://" })
+              return yield* new Invalid({ message: says("The service address must start with http:// or https://") })
             }
           }
           const before = yield* saved(owner)
           if (input.key === undefined && (before?.key ?? "") !== "" && (before!.provider !== input.provider || before!.baseUrl !== baseUrl)) {
-            return yield* new Invalid({ message: "Redonnez la clé : elle ne part pas vers une autre adresse sans vous" })
+            return yield* new Invalid({ message: says("Give the key again: it is not sent to another address without you") })
           }
           const key = (input.key ?? before?.key ?? "").trim()
           // It travels in a header.
-          if (!/^[\x21-\x7e]*$/.test(key) || key.length > 1000) return yield* new Invalid({ message: "Cette clé contient des caractères interdits" })
+          if (!/^[\x21-\x7e]*$/.test(key) || key.length > 1000) return yield* new Invalid({ message: says("This key holds characters that are not allowed") })
           // Only a server chosen by its address, such as Ollama, works without a key.
-          if (key === "" && baseUrl === "") return yield* new Invalid({ message: "Donnez la clé du service" })
+          if (key === "" && baseUrl === "") return yield* new Invalid({ message: says("Give the key of the service") })
           yield* write({ provider: input.provider, model, baseUrl, key })
         })
       })

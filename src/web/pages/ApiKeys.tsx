@@ -3,6 +3,7 @@ import { useState } from "react"
 import type { ApiKey } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, capital } from "../format.ts"
+import { named, quoted, rich, t } from "../i18n.ts"
 import { collections, refresh, useMe } from "../queries.ts"
 import { Ask, Bones, Button, Dialog, Field, Tag } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
@@ -30,7 +31,7 @@ const NewKey = ({ onClose, onMade }: { readonly onClose: () => void; readonly on
     ({ secret }) => onMade(secret)
   )
   return (
-    <Dialog title="Créer une clé" onClose={onClose}>
+    <Dialog title={t("Create a key")} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -38,29 +39,29 @@ const NewKey = ({ onClose, onMade }: { readonly onClose: () => void; readonly on
         }}
       >
         <Field
-          label="Nom"
-          hint="Ce qui s'en servira, pour la reconnaître plus tard."
+          label={t("Name")}
+          hint={t("What will use it, to recognize it later.")}
           value={name}
           maxLength={200}
           autoFocus
           onChange={(e) => setName(e.target.value)}
         />
         <SelectField
-          label="Droits"
+          label={t("Rights")}
           value={write ? "write" : "read"}
-          options={[["read", "Lecture"], ["write", "Lecture et écriture"]]}
+          options={[["read", t("Read")], ["write", t("Read and write")]]}
           onPick={(v) => setWrite(v === "write")}
         />
         <SelectField
-          label="Portée"
-          hint="La clé agit en votre nom : elle ne peut jamais faire plus que vous."
+          label={t("Scope")}
+          hint={t("The key acts in your name: it can never do more than you.")}
           value={collectionId}
-          options={[["", "Toutes les collections"], ...(all.data ?? []).map((c) => [c.id, c.name] as const)]}
+          options={[["", t("All collections")], ...(all.data ?? []).map((c) => [c.id, named(c.name)] as const)]}
           onPick={setCollectionId}
         />
         <div className="dialog-actions">
-          <Button onClick={onClose}>Annuler</Button>
-          <Button type="submit" kind="primary" busy={create.isPending} disabled={name.trim() === ""}>Créer</Button>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button type="submit" kind="primary" busy={create.isPending} disabled={name.trim() === ""}>{t("Create")}</Button>
         </div>
       </form>
     </Dialog>
@@ -70,15 +71,15 @@ const NewKey = ({ onClose, onMade }: { readonly onClose: () => void; readonly on
 const Secret = ({ secret, onClose }: { readonly secret: string; readonly onClose: () => void }) => {
   const { instance } = useMe()
   return (
-    <Dialog title="Votre nouvelle clé" onClose={onClose} width={560}>
+    <Dialog title={t("Your new key")} onClose={onClose} width={560}>
       <div className="dialog-body">
-        <p><strong>Copiez-la maintenant.</strong> Obstilidraw n'en garde qu'une empreinte et ne pourra plus vous la montrer.</p>
-        <CopyField label="Clé" value={secret} done="Clé copiée" />
-        <h3>Pour un assistant compatible MCP</h3>
+        <p><strong>{t("Copy it now.")}</strong> {t("Obstilidraw only keeps a fingerprint of it and cannot show it again.")}</p>
+        <CopyField label={t("Key")} value={secret} done={t("Key copied")} />
+        <h3>{t("For an assistant that speaks MCP")}</h3>
         <pre>{snippet(instance.url, secret)}</pre>
         <div className="dialog-actions">
-          <CopyButton text={snippet(instance.url, secret)} done="Configuration copiée" label="Copier la configuration" />
-          <Button onClick={onClose}>Fermer</Button>
+          <CopyButton text={snippet(instance.url, secret)} done={t("Configuration copied")} label={t("Copy the configuration")} />
+          <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       </div>
     </Dialog>
@@ -94,15 +95,15 @@ export const ApiKeysPage = () => {
   const several = new Set((all.data ?? []).map((k) => k.owner)).size > 1
   return (
     <SettingsFrame>
-      <PageHead title="API et MCP" actions={<Button kind="primary" icon="plus" onClick={() => setCreating(true)}>Créer une clé</Button>}>
-        Vos scripts et vos assistants lisent et modifient les dessins, avec les droits de la clé.
+      <PageHead title={t("API and MCP")} actions={<Button kind="primary" icon="plus" onClick={() => setCreating(true)}>{t("Create a key")}</Button>}>
+        {t("Your scripts and assistants read and change drawings, with the rights of the key.")}
       </PageHead>
       {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones rows={3} />)}
-      {all.data?.length === 0 && <p className="muted">Aucune clé pour l'instant.</p>}
+      {all.data?.length === 0 && <p className="muted">{t("No keys yet.")}</p>}
       {all.data !== undefined && all.data.length > 0 && (
         <Table
-          label="Clés d'API"
-          columns={[["Clé", 26], ["Droits", 22], ["Portée", 22], ["Dernier usage", 16], ["", 14]]}
+          label={t("API keys")}
+          columns={[[t("Key"), 26], [t("Rights"), 22], [t("Scope"), 22], [t("Last used"), 16], ["", 14]]}
           rows={all.data.map((k) => ({
             key: k.id,
             cells: [
@@ -110,10 +111,10 @@ export const ApiKeysPage = () => {
                 {k.name}
                 <span className="muted small key-prefix">{k.prefix}...{several && `, ${k.owner}`}</span>
               </span>,
-              k.write ? <Tag key="write" tone="warn">Lecture et écriture</Tag> : <Tag key="read">Lecture</Tag>,
-              k.collectionName ?? "Toutes les collections",
-              k.lastUsedAt === null ? "Jamais" : capital(ago(k.lastUsedAt)),
-              <Button key="revoke" kind="danger" onClick={() => setDoomed(k)}>Révoquer</Button>
+              k.write ? <Tag key="write" tone="warn">{t("Read and write")}</Tag> : <Tag key="read">{t("Read")}</Tag>,
+              k.collectionName === null ? t("All collections") : named(k.collectionName),
+              k.lastUsedAt === null ? t("Never") : capital(ago(k.lastUsedAt)),
+              <Button key="revoke" kind="danger" onClick={() => setDoomed(k)}>{t("Revoke")}</Button>
             ]
           }))}
         />
@@ -122,16 +123,16 @@ export const ApiKeysPage = () => {
       {!all.isPending && (
         <div className="columns docs">
           <section aria-labelledby="mcp">
-            <h2 id="mcp">Brancher un assistant</h2>
-            <pre>{snippet(instance.url, "VOTRE_CLÉ")}</pre>
-            <p className="muted">Outils : chercher, lire, capturer, créer, modifier un dessin.</p>
+            <h2 id="mcp">{t("Connect an assistant")}</h2>
+            <pre>{snippet(instance.url, t("YOUR_KEY"))}</pre>
+            <p className="muted">{t("Tools: search, read, capture, create and change a drawing.")}</p>
           </section>
           <section aria-labelledby="api">
-            <h2 id="api">Appeler l'API</h2>
+            <h2 id="api">{t("Call the API")}</h2>
             <pre>{ROUTES}</pre>
-            <p className="muted">Chaque appel porte l'en-tête <code>Authorization: Bearer VOTRE_CLÉ</code>.</p>
+            <p className="muted">{rich("Every call carries the header {header}.", { header: <code>Authorization: Bearer {t("YOUR_KEY")}</code> })}</p>
             <p>
-              <a href="/api/v1/docs">Documentation de l'API</a>, <a href="/api/v1/openapi.json">description OpenAPI complète</a>
+              <a href="/api/v1/docs">{t("API documentation")}</a>, <a href="/api/v1/openapi.json">{t("full OpenAPI description")}</a>
             </p>
           </section>
         </div>
@@ -148,9 +149,14 @@ export const ApiKeysPage = () => {
       {secret !== null && <Secret secret={secret} onClose={() => setSecret(null)} />}
       {doomed !== null && (
         <Ask
-          title={`Révoquer « ${doomed.name} » ?`}
-          text={`${doomed.owner === user.name ? "" : `Cette clé appartient à ${doomed.owner}. `}Ce qui l'utilise perd l'accès tout de suite, et elle ne peut pas être rétablie.`}
-          action="Révoquer"
+          title={t("Revoke {title}?", { title: quoted(doomed.name) })}
+          text={
+            <>
+              {doomed.owner !== user.name && `${t("This key belongs to {name}.", { name: doomed.owner })} `}
+              {t("Whatever uses it loses access at once, and it cannot be restored.")}
+            </>
+          }
+          action={t("Revoke")}
           danger
           onDone={async () => {
             await run(api.keys.revoke({ params: { id: doomed.id } }))

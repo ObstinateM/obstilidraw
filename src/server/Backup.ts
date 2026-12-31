@@ -3,9 +3,10 @@ import { Clock, Context, Effect, Layer, Schema, Semaphore, Stream } from "effect
 import { SqlClient, type SqlError } from "effect/sql"
 import { Invalid, NotFound, Upstream } from "../shared/Api.ts"
 import type { Backup, BackupEvery, User } from "../shared/Domain.ts"
+import { says } from "../shared/messages.ts"
 import { makeZip, openZip, readEntry, type ZipError } from "./Archive.ts"
 import { AppConfig } from "./Config.ts"
-import { DbLayer } from "./Db.ts"
+import { DbLayer, oldWords } from "./Db.ts"
 import { Rooms } from "./Rooms.ts"
 import { Settings } from "./Settings.ts"
 import { Storage, type StorageError } from "./Storage.ts"
@@ -53,8 +54,13 @@ const dateOf = (key: string, fallback: Date): Date => {
 }
 
 type Failure = SqlError.SqlError | StorageError | ZipError
-const upstream = (what: string) => (error: Failure) =>
-  new Upstream({ message: `${what} : ${error._tag === "SqlError" ? "la base de données a refusé une opération" : error.message}` })
+const why = (error: Failure) => (error._tag === "SqlError" ? says("the database refused an operation") : error.message)
+type Step =
+  | "The storage does not answer: {why}"
+  | "The backup failed: {why}"
+  | "The backup could not be read: {why}"
+  | "The restore failed, nothing was replaced: {why}"
+const upstream = (step: Step) => (error: Failure) => new Upstream({ message: says(step, { why: why(error) }) })
 
 export class Backups extends Context.Service<Backups, {
   /** Newest first. */
@@ -83,7 +89,7 @@ export class Backups extends Context.Service<Backups, {
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
         )
       )
-      const list = stored.pipe(Effect.mapError(upstream("Le stockage ne répond pas")))
+      const list = stored.pipe(Effect.mapError(upstream("The storage does not answer: {why}")))
 
       /** Every table to save, parents before children, so that a new table is never forgotten. */
       const tables = Effect.gen(function*() {
@@ -171,18 +177,18 @@ export class Backups extends Context.Service<Backups, {
       const create = alone.withPermit(
         make("").pipe(
           Effect.tap(() => prune),
-          Effect.mapError(upstream("La sauvegarde n'a pas abouti")),
+          Effect.mapError(upstream("The backup failed: {why}")),
           Effect.tap(forgetError),
           Effect.tapError((e) => settings.set("backupError", e.message))
         )
       ).pipe(Effect.withSpan("Backups.create"))
 
       const known = Effect.fnUntraced(function*(key: string) {
-        if (!(yield* list).some((b) => b.key === key)) return yield* new NotFound({ message: "Cette sauvegarde n'existe plus" })
+        if (!(yield* list).some((b) => b.key === key)) return yield* new NotFound({ message: says("This backup no longer exists") })
       })
       const read = Effect.fnUntraced(function*(key: string) {
         yield* known(key)
-        return yield* storage.get(key).pipe(Effect.mapError(upstream("La sauvegarde n'a pas pu être lue")))
+        return yield* storage.get(key).pipe(Effect.mapError(upstream("The backup could not be read: {why}")))
       })
 
       /** Reads the whole archive once and checks it, before anything is replaced. */
@@ -194,33 +200,33 @@ export class Backups extends Context.Service<Backups, {
         )
         const load = Effect.fnUntraced(function*(name: string) {
           const entry = entries.get(name)
-          if (entry === undefined) return yield* wrong(`Sauvegarde incomplète : il manque ${name}`)
+          if (entry === undefined) return yield* wrong(says("Incomplete backup: {name} is missing", { name }))
           return yield* readEntry(bytes, entry).pipe(Effect.mapError(unreadable))
         })
         const manifest = yield* load("manifest.json").pipe(
           Effect.flatMap((raw) =>
             Schema.decodeEffect(ManifestJson)(new TextDecoder().decode(raw)).pipe(
-              Effect.mapError(() => wrong("Ce fichier n'est pas une sauvegarde lisible par cette version d'Obstilidraw"))
+              Effect.mapError(() => wrong(says("This file is not a backup this version of Obstilidraw can read")))
             )
           )
         )
         const current = new Map((yield* tables).map((t) => [t.name, t.columns]))
         const strange = manifest.schema > (yield* schemaNumber) ||
           manifest.tables.some((t) => !current.has(t.name) || t.columns.some((c) => !current.get(t.name)!.includes(c)))
-        if (strange) return yield* wrong("Cette sauvegarde vient d'une version plus récente d'Obstilidraw")
+        if (strange) return yield* wrong(says("This backup comes from a newer version of Obstilidraw"))
         if (!["settings", "users", "collections", "drawings"].every((name) => manifest.tables.some((t) => t.name === name))) {
-          return yield* wrong("Sauvegarde incomplète : il manque des tables")
+          return yield* wrong(says("Incomplete backup: some tables are missing"))
         }
         for (const t of manifest.tables) {
           const data = yield* load(`tables/${t.name}.jsonl`)
           let lines = 0
           for (let i = data.indexOf(10); i >= 0; i = data.indexOf(10, i + 1)) lines++
-          if (lines !== t.rows) return yield* wrong(`Sauvegarde incomplète : la table ${t.name} a perdu des lignes`)
+          if (lines !== t.rows) return yield* wrong(says("Incomplete backup: the table {name} has lost rows", { name: t.name }))
           yield* Effect.yieldNow
         }
         for (const f of manifest.files) {
-          if (!f.key.startsWith("files/") || f.key.split("/").includes("..")) return yield* wrong("Cette sauvegarde contient un chemin refusé")
-          if ((yield* load(f.key)).length !== f.size) return yield* wrong(`Sauvegarde incomplète : ${f.key} est abîmé`)
+          if (!f.key.startsWith("files/") || f.key.split("/").includes("..")) return yield* wrong(says("This backup holds a path that is refused"))
+          if ((yield* load(f.key)).length !== f.size) return yield* wrong(says("Incomplete backup: {name} is damaged", { name: f.key }))
           yield* Effect.yieldNow
         }
         const order = Array.from(current.keys())
@@ -259,7 +265,7 @@ export class Backups extends Context.Service<Backups, {
               ELSE coalesce(${me["subject"]}, subject) END WHERE id = ${id}`
         }
         yield* sql`INSERT INTO collections (id, name, personal_of, created_by)
-          VALUES (${crypto.randomUUID()}, 'Brouillons', ${id}, ${id}) ON CONFLICT (personal_of) DO NOTHING`
+          VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id}) ON CONFLICT (personal_of) DO NOTHING`
         for (const s of sessions) {
           yield* sql`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (${s.tokenHash}, ${id}, ${s.expiresAt}::timestamptz)`
         }
@@ -267,10 +273,10 @@ export class Backups extends Context.Service<Backups, {
 
       const restore = Effect.fn("Backups.restore")(function*(key: string, admin: User) {
         const bytes = yield* read(key)
-        const failed = upstream("La restauration n'a pas abouti, rien n'a été remplacé")
+        const failed = upstream("The restore failed, nothing was replaced: {why}")
         const backup = yield* verify(bytes).pipe(Effect.catchTag("SqlError", (e) => Effect.fail(failed(e))))
         // Never pruned here: the backup being restored could be the one that goes.
-        yield* make("-avant-restauration").pipe(Effect.mapError(failed))
+        yield* make("-before-restore").pipe(Effect.mapError(failed))
 
         const present = new Map((yield* storage.list("files/").pipe(Effect.mapError(failed))).map((s) => [s.key, s.size]))
         for (const f of backup.files) {
@@ -286,6 +292,7 @@ export class Backups extends Context.Service<Backups, {
           const all = yield* tables
           yield* sql`TRUNCATE ${sql.literal([...all.map((t) => t.name), "sessions"].map((n) => `"${n}"`).join(", "))}`
           for (const t of backup.tables) yield* fill(t.name, t.columns, yield* backup.load(`tables/${t.name}.jsonl`))
+          yield* Effect.provideService(oldWords, SqlClient.SqlClient, sql)
           yield* sql`INSERT INTO settings (key, value) VALUES ('secret', ${sql.json(settings.secret)}) ON CONFLICT DO NOTHING`
           if (me[0] !== undefined) yield* readmit(me[0], sessions)
         })).pipe(Effect.catchTag("SqlError", (e) => Effect.andThen(Effect.logError("The restore was rolled back", e), Effect.fail(failed(e)))))

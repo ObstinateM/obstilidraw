@@ -2,7 +2,7 @@
 
 Self-hosted workspace for Excalidraw drawings. One package: `src/server` (Effect v4, Postgres), `src/web` (React), `src/shared` (the API contract and the rules both sides follow).
 
-- Code, comments, docs and commits are in English, in plain text: no arrows, emoji or decorative symbols. Everything the user reads on screen is in French.
+- Code, comments, docs and commits are in English, in plain text: no arrows, emoji or decorative symbols. What people read on screen is in English and in French: write the English in the code with `t()`, and its French in `src/web/french.ts`. The server answers in English with `says()`, translated in `src/shared/messages.ts`.
 - Node runs the TypeScript files directly: only erasable syntax, and imports end in `.ts`.
 - `src/server/Access.ts` is the only place that decides who may do what. A new route goes through it.
 - Every change of a drawing goes through `src/server/Rooms.ts`, never straight to the database.

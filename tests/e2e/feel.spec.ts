@@ -10,7 +10,7 @@ test("everybody sees who is there, and can follow them", async ({ browser }) => 
   await expect(alice.getByText("Enregistré", { exact: true })).toBeAttached()
 
   // From the list, before opening anything.
-  await bob.goto("/partages")
+  await bob.goto("/shared")
   await expect(bob.getByText("Ouvert par Alice Martin")).toBeVisible()
   await bob.getByRole("button", { name: /^En ligne/ }).hover()
   const card = bob.getByRole("group", { name: /^En ligne/ })
@@ -68,11 +68,11 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
     const heading = (name: string | RegExp) => () => expect(page.getByRole("heading", { name }).first()).toBeAttached()
     const pages: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
       [`/c/${me.personalCollectionId}`, () => expect(page.getByText("Immobile").first()).toBeVisible()],
-      ["/formes", heading("Formes")],
-      ["/corbeille", heading("Corbeille")],
-      ["/equipe", () => expect(page.getByText("alice@example.com").first()).toBeVisible()],
-      ["/reglages", heading(/sauvegarde/i)],
-      ["/reglages/api", heading("API et MCP")],
+      ["/shapes", heading("Formes")],
+      ["/trash", heading("Corbeille")],
+      ["/team", () => expect(page.getByText("alice@example.com").first()).toBeVisible()],
+      ["/settings", heading(/sauvegarde/i)],
+      ["/settings/api", heading("API et MCP")],
       [`/d/${id}`, () => expect(page.getByText("Enregistré", { exact: true })).toBeAttached()]
     ]
     for (const [path, ready] of pages) {

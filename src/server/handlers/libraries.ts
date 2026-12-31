@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, NotFound } from "../../shared/Api.ts"
 import type { Library } from "../../shared/Domain.ts"
+import { says } from "../../shared/messages.ts"
 import { DbLayer } from "../Db.ts"
 import { requireUser } from "../Identity.ts"
 
@@ -10,7 +11,7 @@ import { requireUser } from "../Identity.ts"
 const drawer = Effect.fnUntraced(function*(need: "read" | "write" = "read") {
   const user = yield* requireUser(need)
   if (((yield* CurrentCaller).key?.collectionId ?? null) !== null) {
-    return yield* new Forbidden({ message: "Cette clé est limitée à une collection" })
+    return yield* new Forbidden({ message: says("This key is limited to one collection") })
   }
   return user
 })
@@ -31,9 +32,9 @@ export const LibrariesHandlers = HttpApiBuilder.group(Api, "libraries", Effect.f
     const user = yield* drawer("write")
     const rows = yield* sql<{ ownerId: string; shared: boolean }>`SELECT owner_id, shared FROM libraries WHERE id = ${id}`
     const row = rows[0]
-    if (row === undefined || (!row.shared && row.ownerId !== user.id)) return yield* new NotFound({ message: "Cette bibliothèque n'existe pas" })
+    if (row === undefined || (!row.shared && row.ownerId !== user.id)) return yield* new NotFound({ message: says("This library does not exist") })
     if (row.ownerId === user.id || user.role === "admin" || (what === "items" && user.role === "edit")) return user
-    return yield* new Forbidden({ message: "Cette bibliothèque appartient à quelqu'un d'autre" })
+    return yield* new Forbidden({ message: says("This library belongs to someone else") })
   })
 
   const insert = (libraryId: string, item: { readonly name: string; readonly elements: ReadonlyArray<unknown> }) => {

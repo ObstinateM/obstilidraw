@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, Upstream } from "../../shared/Api.ts"
+import { says } from "../../shared/messages.ts"
 import { Backups } from "../Backup.ts"
 import { AppConfig } from "../Config.ts"
 import { Identity, requireAdmin } from "../Identity.ts"
@@ -48,7 +49,7 @@ const Group = HttpApiBuilder.group(Api, "instance", Effect.fn(function*(handlers
       yield* storage.put(key, sent, "application/octet-stream")
       const received = yield* storage.get(key).pipe(Effect.onError(() => Effect.ignore(storage.remove(key))))
       yield* storage.remove(key)
-      if (Buffer.compare(sent, received) !== 0) return yield* new Upstream({ message: "Le stockage n'a pas rendu ce qui lui a été confié" })
+      if (Buffer.compare(sent, received) !== 0) return yield* new Upstream({ message: says("The storage did not give back what it was given") })
     }, Effect.catchTag("StorageError", (e) => Effect.fail(new Upstream({ message: e.message }))))
   })
 }))

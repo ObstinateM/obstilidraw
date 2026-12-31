@@ -2,6 +2,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Context, Effect, Layer } from "effect"
 import { Invalid, NotFound } from "../shared/Api.ts"
 import type { Access as Level, Invite, Role } from "../shared/Domain.ts"
+import { says } from "../shared/messages.ts"
 import { AppConfig } from "./Config.ts"
 import { sha256, token } from "./Crypto.ts"
 import { DbLayer } from "./Db.ts"
@@ -61,9 +62,9 @@ export class Invites extends Context.Service<Invites, {
         ),
         create: Effect.fn("Invites.create")(function*(input) {
           const email = input.email.trim().toLowerCase()
-          if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 200) return yield* new Invalid({ message: "Cette adresse n'est pas valide" })
+          if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 200) return yield* new Invalid({ message: says("This address is not valid") })
           const known = yield* sql`SELECT 1 FROM users WHERE lower(email) = ${email}`
-          if (known.length > 0) return yield* new Invalid({ message: "Cette personne a déjà un compte" })
+          if (known.length > 0) return yield* new Invalid({ message: says("This person already has an account") })
           const id = crypto.randomUUID()
           const value = token(24)
           yield* sql`INSERT INTO invites (id, token_hash, email, role, collection_id, drawing_id, access, created_by, expires_at)
@@ -75,13 +76,13 @@ export class Invites extends Context.Service<Invites, {
           const value = token(24)
           const rows = yield* sql`UPDATE invites SET token_hash = ${sha256(value)}, expires_at = now() + interval '7 days'
             WHERE id = ${id} AND accepted_at IS NULL RETURNING id`
-          if (rows.length === 0) return yield* new NotFound({ message: "Cette invitation n'est plus en attente" })
+          if (rows.length === 0) return yield* new NotFound({ message: says("This invitation is no longer pending") })
           return yield* one(id, value)
         }, Effect.catchTag("SqlError", Effect.die)),
         cancel: (id) => sql`DELETE FROM invites WHERE id = ${id} AND accepted_at IS NULL`.pipe(Effect.asVoid, Effect.orDie),
         show: Effect.fn("Invites.show")(function*(value) {
           const rows = yield* sql<InviteRow>`${select} WHERE i.token_hash = ${sha256(value)} AND i.accepted_at IS NULL AND i.expires_at > now()`
-          if (rows[0] === undefined) return yield* new NotFound({ message: "Cette invitation a expiré ou a déjà servi" })
+          if (rows[0] === undefined) return yield* new NotFound({ message: says("This invitation has expired or was already used") })
           return rows[0]
         }, Effect.catchTag("SqlError", Effect.die)),
         promised: Effect.fn("Invites.promised")(function*(value, email) {

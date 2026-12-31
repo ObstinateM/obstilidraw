@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { allows, type Library, type LibraryItem } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
+import { quoted, t } from "../i18n.ts"
 import { cloneElements } from "../editor/excalidraw.ts"
 import { collections, libraries, refresh, useMe } from "../queries.ts"
 import { Ask, Button, Dialog, Empty, Menu, Tag, useSay } from "../ui.tsx"
@@ -9,7 +10,7 @@ import { homeCollection, useChange, useImport, useNewDrawing } from "./actions.t
 import { PageHead, Problem, saveBlob } from "./parts.tsx"
 import { Preview, repaired } from "./Preview.tsx"
 
-const nameOf = (item: LibraryItem) => (item.name === "" ? "Sans nom" : item.name)
+const nameOf = (item: LibraryItem) => (item.name === "" ? t("No name") : item.name)
 
 const exportLibrary = (library: Library) =>
   saveBlob(
@@ -39,10 +40,10 @@ const Shape = ({ item, library, edits, onClose }: {
   if (step === "rename") {
     return (
       <Ask
-        title="Renommer la forme"
-        field="Nom"
+        title={t("Rename the shape")}
+        field={t("Name")}
         initial={item.name}
-        action="Renommer"
+        action={t("Rename")}
         onDone={async (name) => {
           await run(api.libraries.renameItem({ params, payload: { name } }))
           await refresh("libraries")
@@ -54,9 +55,9 @@ const Shape = ({ item, library, edits, onClose }: {
   if (step === "remove") {
     return (
       <Ask
-        title={`Supprimer « ${nameOf(item)} » ?`}
-        text={library.shared ? "Elle disparaît pour toute l'équipe. Les dessins qui l'utilisent ne changent pas." : "Les dessins qui l'utilisent ne changent pas."}
-        action="Supprimer"
+        title={t("Delete {title}?", { title: quoted(nameOf(item)) })}
+        text={library.shared ? t("It goes away for the whole team. Drawings that use it do not change.") : t("Drawings that use it do not change.")}
+        action={t("Delete")}
         danger
         onDone={async () => {
           await run(api.libraries.removeItem({ params }))
@@ -71,15 +72,15 @@ const Shape = ({ item, library, edits, onClose }: {
       <div className="dialog-body shape-look">
         <Preview id={item.id} elements={item.elements} alt={nameOf(item)} />
         <div className="dialog-actions">
-          {edits && <Button icon="trash" kind="danger" onClick={() => setStep("remove")}>Supprimer</Button>}
-          {edits && <Button icon="pen" onClick={() => setStep("rename")}>Renommer</Button>}
+          {edits && <Button icon="trash" kind="danger" onClick={() => setStep("remove")}>{t("Delete")}</Button>}
+          {edits && <Button icon="pen" onClick={() => setStep("rename")}>{t("Rename")}</Button>}
           {home !== undefined && (
             <Button
               kind="primary"
               busy={create.isPending}
               onClick={async () => create.mutate({ in: home, title: nameOf(item), elements: await repaired(cloneElements(await repaired(item.elements))) })}
             >
-              Utiliser dans un nouveau dessin
+              {t("Use in a new drawing")}
             </Button>
           )}
         </div>
@@ -90,7 +91,7 @@ const Shape = ({ item, library, edits, onClose }: {
 
 const ShapeBones = () => (
   <div className="series bones" role="status">
-    <span className="sr">Chargement</span>
+    <span className="sr">{t("Loading")}</span>
     <div className="shape-grid" aria-hidden="true">{["a", "b", "c", "d"].map((k) => <span key={k} className="bone shape-bone" />)}</div>
   </div>
 )
@@ -104,27 +105,27 @@ const Series = ({ library }: { readonly library: Library }) => {
   const manages = library.mine || user.role === "admin"
   const fills = manages || user.role === "edit"
   const share = useChange((shared: boolean) => run(api.libraries.update({ params, payload: { shared } })), ["libraries"], (_, shared) =>
-    say(shared ? `Toute l'équipe voit « ${library.name} »` : `« ${library.name} » est privée`))
+    say(shared ? t("The whole team sees {title}", { title: quoted(library.name) }) : t("{title} is private", { title: quoted(library.name) })))
   const close = () => setDialog(null)
 
   return (
     <section className="series" aria-label={library.name}>
       <header>
         <h2>{library.name}</h2>
-        {library.shared ? <Tag>Équipe</Tag> : <Tag tone="neutral">Privé</Tag>}
-        {!library.mine && <span className="muted small">de {library.owner}</span>}
+        {library.shared ? <Tag>{t("Team")}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
+        {!library.mine && <span className="muted small">{t("by {name}", { name: library.owner })}</span>}
         <span className="row push">
           {manages && (library.shared
-            ? <Button onClick={() => setDialog("rights")}>Gérer les droits</Button>
-            : <Button icon="share" busy={share.isPending} onClick={() => share.mutate(true)}>Partager à l'équipe</Button>)}
+            ? <Button onClick={() => setDialog("rights")}>{t("Manage access")}</Button>
+            : <Button icon="share" busy={share.isPending} onClick={() => share.mutate(true)}>{t("Share with the team")}</Button>)}
           <Menu
-            label={`Actions sur la série ${library.name}`}
+            label={t("Actions on the library {name}", { name: library.name })}
             items={[
-              { label: "Exporter .excalidrawlib", icon: "dl", onPick: () => exportLibrary(library) },
+              { label: t("Export .excalidrawlib"), icon: "dl", onPick: () => exportLibrary(library) },
               ...(manages
                 ? [
-                  { label: "Renommer", icon: "pen", onPick: () => setDialog("rename") },
-                  { label: "Supprimer", icon: "trash", danger: true, onPick: () => setDialog("remove") }
+                  { label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") },
+                  { label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") }
                 ] as const
                 : [])
             ]}
@@ -132,7 +133,7 @@ const Series = ({ library }: { readonly library: Library }) => {
         </span>
       </header>
       {library.items.length === 0
-        ? <p className="muted">Cette série est vide. Gardez-y une forme depuis l'éditeur.</p>
+        ? <p className="muted">{t("This library is empty. Keep a shape in it from the editor.")}</p>
         : (
           <div className="shape-grid">
             {library.items.map((item) => (
@@ -146,19 +147,19 @@ const Series = ({ library }: { readonly library: Library }) => {
       {shape !== null && <Shape item={shape} library={library} edits={fills} onClose={() => setShape(null)} />}
       {dialog === "rights" && (
         <Ask
-          title={`Droits sur « ${library.name} »`}
-          text="Toute l'équipe voit cette série, et les personnes qui dessinent peuvent y ajouter, renommer ou supprimer des formes. Si vous la rendez privée, seule la personne qui l'a créée la verra encore."
-          action="Rendre privée"
+          title={t("Access to {title}", { title: quoted(library.name) })}
+          text={t("The whole team sees this library, and people who draw can add, rename or delete shapes in it. If you make it private, only the person who created it will still see it.")}
+          action={t("Make private")}
           onDone={() => share.mutateAsync(false).catch(() => undefined)}
           onClose={close}
         />
       )}
       {dialog === "rename" && (
         <Ask
-          title="Renommer la série"
-          field="Nom"
+          title={t("Rename the library")}
+          field={t("Name")}
           initial={library.name}
-          action="Renommer"
+          action={t("Rename")}
           onDone={async (name) => {
             await run(api.libraries.update({ params, payload: { name } }))
             await refresh("libraries")
@@ -168,9 +169,11 @@ const Series = ({ library }: { readonly library: Library }) => {
       )}
       {dialog === "remove" && (
         <Ask
-          title={`Supprimer « ${library.name} » ?`}
-          text={`La série et ses formes disparaissent${library.shared ? " pour toute l'équipe" : ""}. Les dessins qui les utilisent ne changent pas.`}
-          action="Supprimer"
+          title={t("Delete {title}?", { title: quoted(library.name) })}
+          text={library.shared
+            ? t("The library and its shapes go away for the whole team. Drawings that use them do not change.")
+            : t("The library and its shapes go away. Drawings that use them do not change.")}
+          action={t("Delete")}
           danger
           onDone={async () => {
             await run(api.libraries.remove({ params }))
@@ -189,29 +192,29 @@ export const ShapesPage = () => {
   const [creating, setCreating] = useState(false)
   const actions = (
     <>
-      <Button icon="dl" busy={importing.busy} onClick={importing.pick}>Importer .excalidrawlib</Button>
-      <Button icon="plus" kind="primary" onClick={() => setCreating(true)}>Nouvelle série</Button>
+      <Button icon="dl" busy={importing.busy} onClick={importing.pick}>{t("Import .excalidrawlib")}</Button>
+      <Button icon="plus" kind="primary" onClick={() => setCreating(true)}>{t("New library")}</Button>
     </>
   )
   return (
     <main className="main narrow">
-      <PageHead title="Formes" echo actions={actions}>
-        Retrouvez-les dans l'éditeur, ou cliquez sur une forme pour l'essayer.
+      <PageHead title={t("Shapes")} echo actions={actions}>
+        {t("Find them in the editor, or click a shape to try it.")}
       </PageHead>
       {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <ShapeBones />)}
       {all.data?.length === 0 && (
-        <Empty title="Aucune forme pour l'instant">
-          <p>Créez une série puis gardez-y des formes depuis l'éditeur, ou importez un fichier .excalidrawlib.</p>
+        <Empty title={t("No shapes yet")}>
+          <p>{t("Create a library then keep shapes in it from the editor, or import an .excalidrawlib file.")}</p>
         </Empty>
       )}
       {all.data?.map((l) => <Series key={l.id} library={l} />)}
       {importing.ui}
       {creating && (
         <Ask
-          title="Nouvelle série"
-          text="Elle est privée au départ. Vous pourrez la partager à l'équipe ensuite."
-          field="Nom"
-          action="Créer"
+          title={t("New library")}
+          text={t("It is private at first. You can share it with the team later.")}
+          field={t("Name")}
+          action={t("Create")}
           onDone={async (name) => {
             await run(api.libraries.create({ payload: { name, items: [] } }))
             await refresh("libraries")

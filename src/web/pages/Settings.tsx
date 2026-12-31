@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { Fragment, type ReactNode, useState } from "react"
 import type { Backup, BackupEvery } from "../../shared/Domain.ts"
 import { api, raw, run, urlOf } from "../api.ts"
-import { ago, capital, moment, plural, size } from "../format.ts"
+import { ago, instant, moment, size } from "../format.ts"
+import { heard, plural, rich, t } from "../i18n.ts"
 import { useMe } from "../queries.ts"
 import { Ask, Bones, Button, Dialog, Field, Notice, Select, useSay } from "../ui.tsx"
 import { useChange, useImport } from "./actions.tsx"
@@ -27,33 +28,33 @@ const ChangePassword = ({ onClose }: { readonly onClose: () => void }) => {
     () => raw("/auth/change", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ current, password }) }),
     [],
     () => {
-      say("Mot de passe changé")
+      say(t("Password changed"))
       onClose()
     }
   )
   return (
-    <Dialog title="Changer mon mot de passe" onClose={onClose}>
+    <Dialog title={t("Change my password")} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate()
         }}
       >
-        <Field label="Mot de passe actuel" type="password" autoComplete="current-password" required autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <Field label={t("Current password")} type="password" autoComplete="current-password" required autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
         <Field
-          label="Nouveau mot de passe"
+          label={t("New password")}
           type="password"
           autoComplete="new-password"
           required
           minLength={10}
           maxLength={200}
-          hint="10 caractères au moins. Une phrase est plus simple à retenir."
+          hint={t("At least 10 characters. A sentence is easier to remember.")}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
         <div className="dialog-actions">
-          <Button onClick={onClose}>Annuler</Button>
-          <Button type="submit" kind="primary" busy={save.isPending}>Changer</Button>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button type="submit" kind="primary" busy={save.isPending}>{t("Change")}</Button>
         </div>
       </form>
     </Dialog>
@@ -68,18 +69,18 @@ const DataLines = () => {
     <>
       {user.role !== "read" && (
         <Line
-          title="Importer des dessins"
-          action={<Button icon="plus" busy={importing.busy} onClick={importing.pick}>Choisir des fichiers</Button>}
+          title={t("Import drawings")}
+          action={<Button icon="plus" busy={importing.busy} onClick={importing.pick}>{t("Choose files")}</Button>}
         >
-          Fichiers .excalidraw ou archive .zip. Les dossiers deviennent des collections, les fichiers isolés vont dans vos brouillons.
+          {t(".excalidraw files or a .zip archive. Folders become collections, single files go to your drafts.")}
         </Line>
       )}
-      <Line title="Tout exporter" action={<FileLink href={urlOf("/export.zip")} icon="dl">Télécharger l'archive</FileLink>}>
-        Une archive .zip : un fichier .excalidraw par dessin que vous pouvez ouvrir, avec les images.
+      <Line title={t("Export everything")} action={<FileLink href={urlOf("/export.zip")} icon="dl">{t("Download the archive")}</FileLink>}>
+        {t("A .zip archive: one .excalidraw file for each drawing you can open, with the images.")}
       </Line>
       {hasPassword && (
-        <Line title="Mot de passe" action={<Button icon="lock" onClick={() => setChanging(true)}>Changer</Button>}>
-          Vos autres appareils seront déconnectés.
+        <Line title={t("Password")} action={<Button icon="lock" onClick={() => setChanging(true)}>{t("Change")}</Button>}>
+          {t("Your other devices will be signed out.")}
         </Line>
       )}
       {changing && <ChangePassword onClose={() => setChanging(false)} />}
@@ -88,25 +89,22 @@ const DataLines = () => {
   )
 }
 
-const CONFIRM = "RESTAURER"
+const CONFIRM = t("RESTORE")
 const Restore = ({ backups, onClose }: { readonly backups: ReadonlyArray<Backup>; readonly onClose: () => void }) => {
   const [chosen, setChosen] = useState<Backup | null>(null)
   if (chosen !== null) {
     return (
       <Ask
-        title="Tout remplacer par cette sauvegarde ?"
-        text={
-          <>
-            Les dessins, les commentaires, les comptes et les réglages reviennent à leur état du{" "}
-            <strong>{moment(chosen.createdAt).toLowerCase()}</strong>. Tout ce qui a été fait depuis disparaît, pour toute l'équipe.
-            Une sauvegarde de l'état actuel est faite juste avant.
-          </>
-        }
-        field={`Tapez ${CONFIRM} pour confirmer`}
-        action="Tout remplacer"
+        title={t("Replace everything with this backup?")}
+        text={rich(
+          "Drawings, comments, accounts and settings go back to how they were: {when}. Everything done since goes away, for the whole team. A backup of the current state is made just before.",
+          { when: <strong>{instant(chosen.createdAt)}</strong> }
+        )}
+        field={t("Type {word} to confirm", { word: CONFIRM })}
+        action={t("Replace everything")}
         danger
         onDone={async (typed) => {
-          if (typed !== CONFIRM) throw new Error(`Tapez ${CONFIRM} en majuscules pour confirmer`)
+          if (typed !== CONFIRM) throw new Error(t("Type {word} in capitals to confirm", { word: CONFIRM }))
           await run(api.instance.restore({ payload: { key: chosen.key } }))
           // Everything shown so far may no longer exist.
           window.location.assign("/")
@@ -116,20 +114,20 @@ const Restore = ({ backups, onClose }: { readonly backups: ReadonlyArray<Backup>
     )
   }
   return (
-    <Dialog title="Sauvegardes" onClose={onClose} width={560}>
+    <Dialog title={t("Backups")} onClose={onClose} width={560}>
       <div className="dialog-body">
-        {backups.length === 0 && <p className="muted">Aucune sauvegarde pour l'instant.</p>}
+        {backups.length === 0 && <p className="muted">{t("No backups yet.")}</p>}
         <ul className="list">
           {backups.map((b) => (
             <li key={b.key}>
               <div className="grow">
                 <strong>{moment(b.createdAt)}</strong>
                 <div className="muted small">
-                  {size(b.size)}{b.key.includes("avant-restauration") && ", faite avant une restauration"}
+                  {/before-restore|avant-restauration/.test(b.key) ? t("{size}, made before a restore", { size: size(b.size) }) : size(b.size)}
                 </div>
               </div>
-              <FileLink href={urlOf("/instance/backups/file", { key: b.key })} icon="dl">Télécharger</FileLink>
-              <Button kind="danger" onClick={() => setChosen(b)}>Restaurer</Button>
+              <FileLink href={urlOf("/instance/backups/file", { key: b.key })} icon="dl">{t("Download")}</FileLink>
+              <Button kind="danger" onClick={() => setChosen(b)}>{t("Restore")}</Button>
             </li>
           ))}
         </ul>
@@ -140,44 +138,52 @@ const Restore = ({ backups, onClose }: { readonly backups: ReadonlyArray<Backup>
 
 type Every = typeof BackupEvery.Type
 const EVERY: ReadonlyArray<readonly [Every, string]> = [
-  ["daily", "Chaque nuit"], ["6h", "Toutes les 6 heures"], ["weekly", "Chaque semaine"], ["never", "Jamais"]
+  ["daily", t("Every night")], ["6h", t("Every 6 hours")], ["weekly", t("Every week")], ["never", t("Never")]
 ]
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url)
+
+const Codes = ({ names }: { readonly names: ReadonlyArray<string> }) =>
+  names.map((name, i) => <Fragment key={name}>{i > 0 && ", "}<code>{name}</code></Fragment>)
 
 const Instance = () => {
   const { instance } = useMe()
   const say = useSay()
   const status = useQuery({ queryKey: ["instance"], queryFn: () => run(api.instance.status()) })
   const [restoring, setRestoring] = useState(false)
-  const backup = useChange(() => run(api.instance.backup()), ["instance"], (made) => say(`Sauvegarde faite, ${size(made.size)}`),
-    { busy: () => "Sauvegarde en cours" })
-  const schedule = useChange((every: Every) => run(api.instance.schedule({ payload: { every } })), ["instance"], () => say("Fréquence enregistrée"))
-  const test = useChange(() => run(api.instance.testStorage()), [], () => say("Le stockage écrit, relit et efface correctement"))
+  const backup = useChange(() => run(api.instance.backup()), ["instance"], (made) => say(t("Backup done, {size}", { size: size(made.size) })),
+    { busy: () => t("Making a backup") })
+  const schedule = useChange((every: Every) => run(api.instance.schedule({ payload: { every } })), ["instance"], () => say(t("Schedule saved")))
+  const test = useChange(() => run(api.instance.testStorage()), [], () => say(t("The storage writes, reads and erases as it should")))
 
   const s = status.data
   if (s === undefined) return status.isError ? <Problem error={status.error} retry={status.refetch} /> : <Bones rows={6} />
   const last = s.backups[0]
   return (
     <>
-      <PageHead title="Instance">{hostOf(instance.url)}, version {instance.version}</PageHead>
+      <PageHead title="Instance">{t("{host}, version {version}", { host: hostOf(instance.url), version: instance.version })}</PageHead>
       <section className="box backup" aria-labelledby="backup">
         <div className="about">
-          <h2 id="backup">{last === undefined ? "Aucune sauvegarde pour l'instant" : `Dernière sauvegarde ${ago(last.createdAt)}`}</h2>
+          <h2 id="backup">{last === undefined ? t("No backups yet") : t("Last backup {when}", { when: ago(last.createdAt) })}</h2>
           <p className="muted">
             {last === undefined
-              ? "Faites la première maintenant : elle contient la base et les images."
-              : `Base et images, ${size(last.size)}. ${capital(plural(s.backups.length, "copie disponible", "copies disponibles"))}.`}
+              ? t("Make the first one now: it holds the database and the images.")
+              : plural(
+                s.backups.length,
+                "Database and images, {size}. {n} copy available.",
+                "Database and images, {size}. {n} copies available.",
+                { size: size(last.size) }
+              )}
           </p>
-          {s.lastError !== null && <Notice tone="bad">Le dernier essai a échoué. {s.lastError}</Notice>}
+          {s.lastError !== null && <Notice tone="bad">{t("The last attempt failed.")} {heard(s.lastError)}</Notice>}
         </div>
-        <Button kind="primary" busy={backup.isPending} onClick={() => backup.mutate()}>Sauvegarder maintenant</Button>
-        <Button className="on-box" onClick={() => setRestoring(true)}>Restaurer</Button>
+        <Button kind="primary" busy={backup.isPending} onClick={() => backup.mutate()}>{t("Back up now")}</Button>
+        <Button className="on-box" onClick={() => setRestoring(true)}>{t("Restore")}</Button>
       </section>
       <Line
-        title="Fréquence des sauvegardes"
+        title={t("Backup schedule")}
         action={
           <Select
-            label="Fréquence des sauvegardes"
+            label={t("Backup schedule")}
             value={s.every}
             disabled={schedule.isPending}
             options={EVERY}
@@ -185,20 +191,30 @@ const Instance = () => {
           />
         }
       >
-        {s.every === "never" ? "Aucune sauvegarde automatique" : EVERY.find(([every]) => every === s.every)?.[1]},{" "}
-        {plural(s.keep, "copie conservée", "copies conservées")}
+        {s.every === "never"
+          ? plural(s.keep, "No automatic backup, {n} copy kept", "No automatic backup, {n} copies kept")
+          : plural(s.keep, "{every}, {n} copy kept", "{every}, {n} copies kept", { every: EVERY.find(([every]) => every === s.every)?.[1] ?? "" })}
       </Line>
       <DataLines />
-      <Line title="Connexion">
+      <Line title={t("Sign-in")}>
         {s.issuer === null
-          ? <>Adresse e-mail et mot de passe, gérés ici. Pour passer par votre propre fournisseur OpenID Connect (authentik, Keycloak...), renseignez{" "}</>
-          : <>OpenID Connect, fournisseur {hostOf(s.issuer)}. Se règle au démarrage du serveur avec{" "}</>}
-        <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code> et <code>OIDC_CLIENT_SECRET</code>. Pour que les groupes donnent les rôles :{" "}
-        <code>OIDC_ADMIN_GROUP</code>, <code>OIDC_EDITOR_GROUP</code>, <code>OIDC_READER_GROUP</code>.
+          ? rich(
+            "E-mail address and password, managed here. To go through your own OpenID Connect provider (authentik, Keycloak...), set {names}.",
+            { names: <Codes names={["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]} /> }
+          )
+          : rich("OpenID Connect, provider {host}. Set when the server starts, with {names}.", {
+            host: hostOf(s.issuer),
+            names: <Codes names={["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]} />
+          })}{" "}
+        {rich("To give roles from groups: {names}.", { names: <Codes names={["OIDC_ADMIN_GROUP", "OIDC_EDITOR_GROUP", "OIDC_READER_GROUP"]} /> })}
       </Line>
-      <Line title="Stockage des images" action={<Button busy={test.isPending} onClick={() => test.mutate()}>Tester</Button>}>
-        {s.storage}. Se règle au démarrage du serveur avec <code>DATA_DIR</code> pour un dossier, ou <code>S3_BUCKET</code> et{" "}
-        <code>S3_ENDPOINT</code> pour un stockage compatible S3.
+      <Line title={t("Image storage")} action={<Button busy={test.isPending} onClick={() => test.mutate()}>{t("Test")}</Button>}>
+        {rich("{storage}. Set when the server starts, with {dir} for a folder, or {bucket} and {endpoint} for S3-compatible storage.", {
+          storage: heard(s.storage),
+          dir: <code>DATA_DIR</code>,
+          bucket: <code>S3_BUCKET</code>,
+          endpoint: <code>S3_ENDPOINT</code>
+        })}
       </Line>
       {restoring && <Restore backups={s.backups} onClose={() => setRestoring(false)} />}
     </>
@@ -213,7 +229,7 @@ export const SettingsPage = () => {
         ? <Instance />
         : (
           <>
-            <PageHead title="Mes données">Vos dessins restent à vous : ils entrent et sortent dans le format d'Excalidraw.</PageHead>
+            <PageHead title={t("My data")}>{t("Your drawings stay yours: they come in and go out in the format of Excalidraw.")}</PageHead>
             <DataLines />
           </>
         )}

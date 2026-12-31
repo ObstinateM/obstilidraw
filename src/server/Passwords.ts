@@ -1,6 +1,7 @@
 import { PgClient } from "@effect/sql-pg"
 import { Clock, Context, Effect, Layer, Semaphore } from "effect"
 import { Invalid, NotFound } from "../shared/Api.ts"
+import { says } from "../shared/messages.ts"
 import { AppConfig } from "./Config.ts"
 import { attempts, checkPassword, hashPassword, sha256, token } from "./Crypto.ts"
 import { DbLayer } from "./Db.ts"
@@ -16,8 +17,8 @@ export interface ResetLink {
   readonly expiresAt: Date
 }
 
-const OFF = new Invalid({ message: "Les comptes avec mot de passe sont désactivés sur cette instance" })
-const WRONG = new Invalid({ message: "L'adresse ou le mot de passe ne correspond pas" })
+const OFF = new Invalid({ message: says("Accounts with a password are turned off on this instance") })
+const WRONG = new Invalid({ message: says("The address or the password does not match") })
 
 /** Accounts kept by Obstilidraw itself, for instances without an identity provider. */
 export class Passwords extends Context.Service<Passwords, {
@@ -54,18 +55,18 @@ export class Passwords extends Context.Service<Passwords, {
 
       const attempt = Effect.fnUntraced(function*(key: string) {
         if (!tries.take(key, yield* Clock.currentTimeMillis)) {
-          return yield* new Invalid({ message: "Trop d'essais. Attendez cinq minutes." })
+          return yield* new Invalid({ message: says("Too many attempts. Wait five minutes.") })
         }
       })
 
       const setup = Effect.fn("Passwords.setup")(function*(input: { readonly name: string; readonly email: string; readonly password: string }) {
         yield* enabled
-        if ((yield* count) > 0) return yield* new Invalid({ message: "Le premier compte existe déjà. Connectez-vous." })
+        if ((yield* count) > 0) return yield* new Invalid({ message: says("The first account already exists. Sign in.") })
         const passwordHash = yield* hash(input.password)
         const id = yield* sql.withTransaction(Effect.gen(function*() {
           yield* lock
           // Two people opening a new instance at the same moment must not both be the first.
-          if ((yield* count) > 0) return yield* new Invalid({ message: "Le premier compte existe déjà. Connectez-vous." })
+          if ((yield* count) > 0) return yield* new Invalid({ message: says("The first account already exists. Sign in.") })
           const user = yield* identity.createUser({ subject: null, email: input.email.toLowerCase(), name: input.name, role: "admin" })
           yield* sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${user.id}`
           return user.id
@@ -81,7 +82,7 @@ export class Passwords extends Context.Service<Passwords, {
           yield* lock
           const { email, role } = yield* invites.show(input.invite)
           const known = yield* sql`SELECT 1 FROM users WHERE lower(email) = ${email}`
-          if (known.length > 0) return yield* new Invalid({ message: "Un compte existe déjà avec cette adresse. Connectez-vous." })
+          if (known.length > 0) return yield* new Invalid({ message: says("An account already exists with this address. Sign in.") })
           const user = yield* identity.createUser({ subject: null, email, name: input.name, role })
           yield* sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${user.id}`
           // Only what this link promised: nobody checked that the address belongs to this person.
@@ -103,7 +104,7 @@ export class Passwords extends Context.Service<Passwords, {
         const right = yield* check(input.password, user?.passwordHash ?? nobody)
         if (user === undefined || user.passwordHash === null || !right) return yield* WRONG
         tries.forget(email)
-        if (user.disabled) return yield* new Invalid({ message: "Votre compte a été désactivé. Un admin peut le réactiver." })
+        if (user.disabled) return yield* new Invalid({ message: says("Your account is disabled. An admin can enable it again.") })
         const { drawingId } = input.invite === null ? { drawingId: null } : yield* invites.accept(user.id, input.invite, null)
         return { session: yield* identity.openSession(user.id), to: drawingId === null ? "/" : `/d/${drawingId}` }
       }, Effect.catchTag("SqlError", Effect.die))
@@ -119,8 +120,8 @@ export class Passwords extends Context.Service<Passwords, {
         yield* attempt(userId)
         const rows = yield* sql<{ passwordHash: string | null }>`SELECT password_hash FROM users WHERE id = ${userId}`
         const stored = rows[0]?.passwordHash ?? null
-        if (stored === null) return yield* new Invalid({ message: "Votre compte n'a pas de mot de passe ici" })
-        if (!(yield* check(input.current, stored))) return yield* new Invalid({ message: "Ce n'est pas votre mot de passe actuel" })
+        if (stored === null) return yield* new Invalid({ message: says("Your account has no password here") })
+        if (!(yield* check(input.current, stored))) return yield* new Invalid({ message: says("This is not your current password") })
         tries.forget(userId)
         yield* sql.withTransaction(replace(userId, yield* hash(input.password)))
         return { session: yield* identity.openSession(userId), to: "/" }
@@ -131,19 +132,19 @@ export class Passwords extends Context.Service<Passwords, {
         const rows = yield* sql<{ id: string; subject: string | null }>`SELECT id, subject FROM users
           WHERE ${"id" in who ? sql`id = ${who.id}` : sql`lower(email) = ${who.email.toLowerCase()}`}`
         const user = rows[0]
-        if (user === undefined) return yield* new NotFound({ message: "Ce compte n'existe pas" })
+        if (user === undefined) return yield* new NotFound({ message: says("This account does not exist") })
         if (user.subject !== null && oidc !== null) {
-          return yield* new Invalid({ message: "Cette personne se connecte avec le SSO : son mot de passe se change là-bas" })
+          return yield* new Invalid({ message: says("This person signs in with SSO: their password is changed there") })
         }
         const value = token(24)
         const made = yield* sql<{ resetExpiresAt: Date }>`UPDATE users
           SET reset_hash = ${sha256(value)}, reset_expires_at = now() + interval '1 day' WHERE id = ${user.id} RETURNING reset_expires_at`
-        return { url: `${publicUrl}/mot-de-passe/${value}`, expiresAt: made[0]!.resetExpiresAt }
+        return { url: `${publicUrl}/password/${value}`, expiresAt: made[0]!.resetExpiresAt }
       }, Effect.catchTag("SqlError", Effect.die))
 
       const reset = Effect.fn("Passwords.reset")(function*(input: { readonly token: string; readonly password: string }) {
         yield* enabled
-        const gone = new NotFound({ message: "Ce lien a expiré ou a déjà servi. Demandez-en un autre à un admin." })
+        const gone = new NotFound({ message: says("This link has expired or was already used. Ask an admin for another one.") })
         const owner = sql<{ id: string }>`SELECT id FROM users
           WHERE reset_hash = ${sha256(input.token)} AND reset_expires_at > now() AND NOT disabled FOR UPDATE`
         if ((yield* owner).length === 0) return yield* gone

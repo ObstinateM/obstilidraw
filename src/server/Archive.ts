@@ -6,6 +6,7 @@ import { crc32, inflateRaw } from "node:zlib"
 import { CurrentCaller, Invalid } from "../shared/Api.ts"
 import type { Element } from "../shared/Domain.ts"
 import { alive, inOrder } from "../shared/elements.ts"
+import { says } from "../shared/messages.ts"
 import { Access } from "./Access.ts"
 import { DbLayer } from "./Db.ts"
 import { Drawings } from "./Drawings.ts"
@@ -42,13 +43,13 @@ export const makeZip = <E, R>(emit: (chunk: Uint8Array) => Effect.Effect<void, E
     else pending.push(chunk)
   })
   const drain = Effect.gen(function*() {
-    if (failure !== null) return yield* new ZipError({ message: `L'archive n'a pas pu être écrite : ${failure.message}` })
+    if (failure !== null) return yield* new ZipError({ message: says("The archive could not be written: {why}", { why: failure.message }) })
     for (const chunk of pending.splice(0)) {
       written += chunk.length
       yield* emit(chunk)
     }
     if (written > MAX_WRITTEN_BYTES || entries > MAX_WRITTEN_ENTRIES) {
-      return yield* new ZipError({ message: "L'archive dépasse 4 Go ou 65 000 fichiers, la limite du format zip" })
+      return yield* new ZipError({ message: says("The archive is over 4 GB or 65,000 files, the limit of the zip format") })
     }
     yield* Effect.yieldNow
   })
@@ -113,7 +114,7 @@ export const openZip = (
 ): Effect.Effect<ReadonlyArray<ZipEntry>, ZipError> =>
   Effect.suspend(() => {
     const refuse = (message: string) => Effect.fail(new ZipError({ message }))
-    const damaged = refuse("Archive zip illisible ou abîmée")
+    const damaged = refuse(says("This zip archive cannot be read or is damaged"))
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     let end = bytes.length - 22
     const lowest = Math.max(0, end - 0xffff)
@@ -121,8 +122,8 @@ export const openZip = (
     if (end < lowest) return damaged
     const count = view.getUint16(end + 10, true)
     let at = view.getUint32(end + 16, true)
-    if (count === 0xffff || at === 0xffffffff) return refuse("Les archives zip de plus de 4 Go ne sont pas acceptées")
-    if (count > limits.entries) return refuse(`Trop de fichiers dans l'archive : ${limits.entries} au plus`)
+    if (count === 0xffff || at === 0xffffffff) return refuse(says("Zip archives over 4 GB are not accepted"))
+    if (count > limits.entries) return refuse(says("Too many files in the archive: {n} at most", { n: limits.entries }))
     const out: Array<ZipEntry> = []
     let total = 0
     for (let i = 0; i < count; i++) {
@@ -137,10 +138,10 @@ export const openZip = (
         size: view.getUint32(at + 24, true),
         at: view.getUint32(at + 42, true)
       }
-      if ((view.getUint16(at + 8, true) & 1) === 1) return refuse("Les archives protégées par un mot de passe ne sont pas acceptées")
-      if (entry.method !== 0 && entry.method !== 8) return refuse("Cette archive utilise une compression inconnue")
+      if ((view.getUint16(at + 8, true) & 1) === 1) return refuse(says("Archives protected with a password are not accepted"))
+      if (entry.method !== 0 && entry.method !== 8) return refuse(says("This archive uses an unknown compression"))
       total += entry.size
-      if (total > limits.total) return refuse(`Archive trop lourde une fois ouverte : ${Math.floor(limits.total / 1_000_000)} Mo au plus`)
+      if (total > limits.total) return refuse(says("The archive is too large once opened: {n} MB at most", { n: Math.floor(limits.total / 1_000_000) }))
       out.push(entry)
       at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
     }
@@ -152,7 +153,7 @@ export const openZip = (
  * inflating, so the total checked by `openZip` cannot be exceeded by a lie.
  */
 export const readEntry = (bytes: Uint8Array, entry: ZipEntry): Effect.Effect<Uint8Array, ZipError> => {
-  const damaged = new ZipError({ message: `Fichier abîmé dans l'archive : ${entry.name}` })
+  const damaged = new ZipError({ message: says("Damaged file in the archive: {name}", { name: entry.name }) })
   return Effect.suspend(() => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     if (entry.at + 30 > bytes.length || view.getUint32(entry.at, true) !== 0x04034b50) return Effect.fail(damaged)
@@ -247,7 +248,7 @@ export const uniqueNames = () => {
   const used = new Set<string>()
   return (wanted: string, extension = ""): string => {
     const clean = wanted.normalize("NFC").replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").slice(0, 120).replace(/[. ]+$/, "").replace(/^[. ]+/, "")
-    const base = clean === "" ? "Sans titre" : /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(clean) ? `${clean}_` : clean
+    const base = clean === "" ? "Untitled" : /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(clean) ? `${clean}_` : clean
     let name = `${base}${extension}`
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} (${n})${extension}`
     used.add(name.toLowerCase())
@@ -269,7 +270,7 @@ const place = (name: string): { readonly folder: string; readonly file: string }
 const splitName = (file: string) => {
   const dot = file.lastIndexOf(".")
   const title = (dot > 0 ? file.slice(0, dot) : file).trim().slice(0, 200).trim()
-  return { title: title === "" ? "Sans titre" : title, extension: dot > 0 ? file.slice(dot + 1).toLowerCase() : "" }
+  return { title: title === "" ? "Untitled" : title, extension: dot > 0 ? file.slice(dot + 1).toLowerCase() : "" }
 }
 
 export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
@@ -304,7 +305,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
           const key = shared ? "" : d.collectionId
           let folder = folders.get(key)
           if (folder === undefined) {
-            folder = { path: folderName(shared ? "Partagés avec moi" : d.collectionName), fileName: uniqueNames() }
+            folder = { path: folderName(shared ? says("Shared with me") : d.collectionName), fileName: uniqueNames() }
             folders.set(key, folder)
           }
           const elements = alive(row.elements)
@@ -326,7 +327,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
     /** The collection a folder goes to: one of the same name the caller may fill, or a new one. */
     const home = Effect.fnUntraced(function*(folder: string) {
       if (homes.has(folder)) return homes.get(folder)
-      const name = folder.slice(0, 200).trim() || "Sans titre"
+      const name = folder.slice(0, 200).trim() || "Untitled"
       const same = yield* sql<{ id: string }>`SELECT id FROM collections WHERE name = ${name}
         AND (personal_of IS NULL OR personal_of = ${user.id}) ORDER BY personal_of IS NULL, created_at`.pipe(Effect.orDie)
       let id = root
@@ -350,7 +351,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       return id
     })
 
-    const unreadable = () => new Invalid({ message: "Ce fichier n'est pas un dessin Excalidraw lisible" })
+    const unreadable = () => new Invalid({ message: says("This file is not a readable Excalidraw drawing") })
 
     const scene = Effect.fnUntraced(function*(name: string, title: string, folder: string, text: string) {
       const file = yield* decodeScene(withoutNull(text)).pipe(Effect.mapError(unreadable))
@@ -361,7 +362,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       for (const [id, { dataURL }] of Object.entries(file.files ?? {})) {
         if (!wanted.has(id)) continue
         const image = dataUrl(dataURL)
-        yield* (image === null ? Effect.fail(new Invalid({ message: "Image illisible" })) : drawings.putFile(made.id, id, image)).pipe(
+        yield* (image === null ? Effect.fail(new Invalid({ message: says("This image cannot be read") })) : drawings.putFile(made.id, id, image)).pipe(
           Effect.catch((e) => Effect.sync(() => done.skipped.push({ name: `${name}, image ${id.slice(0, 100)}`, reason: e.message })))
         )
       }
@@ -369,13 +370,13 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
 
     const library = Effect.fnUntraced(function*(title: string, text: string) {
       const file = yield* decodeLibrary(withoutNull(text)).pipe(
-        Effect.mapError(() => new Invalid({ message: "Ce fichier n'est pas une bibliothèque Excalidraw lisible" }))
+        Effect.mapError(() => new Invalid({ message: says("This file is not a readable Excalidraw library") }))
       )
       const items = [
         ...(file.libraryItems ?? []).map((i) => ({ name: i.name ?? "", elements: i.elements })),
         ...(file.library ?? []).map((elements) => ({ name: "", elements }))
       ].filter((i) => i.elements.length > 0)
-      if (items.length === 0) return yield* new Invalid({ message: "Cette bibliothèque est vide" })
+      if (items.length === 0) return yield* new Invalid({ message: says("This library is empty") })
       const id = crypto.randomUUID()
       yield* sql.withTransaction(Effect.gen(function*() {
         yield* sql`INSERT INTO libraries (id, owner_id, name) VALUES (${id}, ${user.id}, ${title})`
@@ -391,7 +392,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       Effect.gen(function*() {
         const { extension, title } = splitName(file)
         if (!["excalidraw", "json", "excalidrawlib"].includes(extension)) {
-          return yield* new Invalid({ message: "Ce type de fichier n'est pas accepté" })
+          return yield* new Invalid({ message: says("This type of file is not accepted") })
         }
         const text = new TextDecoder().decode(yield* read)
         yield* extension === "excalidrawlib" ? library(title, text) : scene(name, title, folder, text)
@@ -409,10 +410,10 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
     const root = query.get("collectionId") ?? undefined
     yield* requireUser("write")
     if (root !== undefined) {
-      if (!/^[0-9a-f-]{36}$/i.test(root)) return yield* new Invalid({ message: "Collection inconnue" })
+      if (!/^[0-9a-f-]{36}$/i.test(root)) return yield* new Invalid({ message: says("Unknown collection") })
       yield* access.collection(root, "edit")
     }
-    const tooBig = new Invalid({ message: "Fichier illisible ou trop lourd : 200 Mo au plus" })
+    const tooBig = new Invalid({ message: says("This file cannot be read or is too large: 200 MB at most") })
     if (Number(request.headers["content-length"] ?? 0) > MAX_BODY) return yield* tooBig
     const body = new Uint8Array(
       yield* request.arrayBuffer.pipe(
@@ -427,7 +428,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       for (const entry of entries) {
         const at = place(entry.name)
         if (at === null) {
-          done.skipped.push({ name: entry.name.slice(0, 300), reason: "Chemin refusé" })
+          done.skipped.push({ name: entry.name.slice(0, 300), reason: says("Path refused") })
           continue
         }
         // Folders themselves, and what macOS adds to its archives.

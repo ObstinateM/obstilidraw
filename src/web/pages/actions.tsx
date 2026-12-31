@@ -4,7 +4,8 @@ import { type ReactNode, useRef, useState } from "react"
 import type { Collection, DrawingSummary, Element } from "../../shared/Domain.ts"
 import { emptyDeck } from "../../shared/Domain.ts"
 import { api, ApiError, raw, run, urlOf } from "../api.ts"
-import { plural, uuid } from "../format.ts"
+import { uuid } from "../format.ts"
+import { heard, named, plural, quoted, t } from "../i18n.ts"
 import { localDrawing, saveDrawing } from "../offline.ts"
 import { client, drawings, recent, refresh, useMe } from "../queries.ts"
 import { Button, Dialog, glide, useSay } from "../ui.tsx"
@@ -64,7 +65,7 @@ export const useMoveDrawing = () => {
     ({ id, to }: { readonly id: string; readonly to: Collection }) =>
       run(api.drawings.update({ params: { id }, payload: { collectionId: to.id } })),
     LISTS,
-    (moved, { to }) => say(`« ${moved.title} » est maintenant dans ${to.name}`),
+    (moved, { to }) => say(t("{title} is now in {place}", { title: titleOf(moved), place: named(to.name) })),
     { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access }) }
   )
 }
@@ -78,7 +79,7 @@ export const useNewDrawing = () => {
     readonly title?: string
     readonly elements?: ReadonlyArray<Element>
   }) => {
-    const { in: collection, title = "Sans titre", elements = [] } = input
+    const { in: collection, title = t("Untitled"), elements = [] } = input
     const id = uuid()
     try {
       await run(api.drawings.create({ payload: { id, title, collectionId: collection.id, elements } }))
@@ -150,11 +151,11 @@ const importAll = async (
 
 const summary = ({ collections, drawings, libraries }: Imported): string => {
   const parts = [
-    ...(drawings > 0 ? [plural(drawings, "dessin")] : []),
-    ...(libraries > 0 ? [plural(libraries, "série de formes", "séries de formes")] : []),
-    ...(collections > 0 ? [plural(collections, "nouvelle collection", "nouvelles collections")] : [])
+    ...(drawings > 0 ? [plural(drawings, "{n} drawing", "{n} drawings")] : []),
+    ...(libraries > 0 ? [plural(libraries, "{n} shape library", "{n} shape libraries")] : []),
+    ...(collections > 0 ? [plural(collections, "{n} new collection", "{n} new collections")] : [])
   ]
-  return parts.length === 0 ? "Rien n'a été importé" : `Importé : ${parts.join(", ")}`
+  return parts.length === 0 ? t("Nothing was imported") : t("Imported: {list}", { list: parts.join(", ") })
 }
 
 /** Render `ui` once in the page, then call `pick` from a button or `send` with dropped files. */
@@ -169,10 +170,12 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
   const [refused, setRefused] = useState<Imported | null>(null)
   const change = useChange(
     async (files: ReadonlyArray<File>) => {
-      const task = say.busy("Import en cours")
+      const task = say.busy(t("Importing"))
       try {
         return await importAll(files, collectionId, (file, i) =>
-          task.update(files.length === 1 ? `Import de ${file.name}` : `Import de ${file.name}, ${i + 1} sur ${files.length}`))
+          task.update(files.length === 1
+            ? t("Importing {name}", { name: file.name })
+            : t("Importing {name}, {i} of {total}", { name: file.name, i: i + 1, total: files.length })))
       } finally {
         task.done()
       }
@@ -195,7 +198,7 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
           multiple
           hidden
           accept={accept}
-          aria-label="Fichiers à importer"
+          aria-label={t("Files to import")}
           onChange={(e) => {
             send(Array.from(e.target.files ?? []))
             e.target.value = ""
@@ -204,13 +207,13 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
         {refused !== null && (
           <Dialog title={summary(refused)} onClose={() => setRefused(null)}>
             <div className="dialog-body">
-              <p className="muted">{plural(refused.skipped.length, "élément laissé", "éléments laissés")} de côté :</p>
+              <p className="muted">{plural(refused.skipped.length, "{n} item left out:", "{n} items left out:")}</p>
               <ul className="list">
                 {refused.skipped.map((s, i) => (
-                  <li key={i}><span className="stack tight"><strong>{s.name}</strong><span className="muted small">{s.reason}</span></span></li>
+                  <li key={i}><span className="stack tight"><strong>{s.name}</strong><span className="muted small">{heard(s.reason)}</span></span></li>
                 ))}
               </ul>
-              <div className="dialog-actions"><Button kind="primary" onClick={() => setRefused(null)}>Fermer</Button></div>
+              <div className="dialog-actions"><Button kind="primary" onClick={() => setRefused(null)}>{t("Close")}</Button></div>
             </div>
           </Dialog>
         )}
@@ -227,4 +230,4 @@ export const homeCollection = (all: ReadonlyArray<Collection>): Collection | und
   return all.find((c) => c.id === last) ?? all[0]
 }
 
-export const titleOf = (drawing: Pick<DrawingSummary, "title">) => `« ${drawing.title} »`
+export const titleOf = (drawing: Pick<DrawingSummary, "title">) => quoted(drawing.title)

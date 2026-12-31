@@ -87,7 +87,7 @@ describe("accounts with a password", () => {
     const { id } = (await me(dan)).user
     assert.strictEqual((await dan.call("POST", `/users/${id}/password`)).status, 403)
     const made = await alice.call("POST", `/users/${id}/password`)
-    const token = (made.body.url as string).split("/mot-de-passe/")[1]
+    const token = (made.body.url as string).split("/password/")[1]
     const fresh = server.browser()
     assert.strictEqual((await post(fresh, "/auth/reset", { token, password: "nouvelle phrase" })).status, 200)
     assert.strictEqual((await me(fresh)).user.name, "Dan")
@@ -95,7 +95,7 @@ describe("accounts with a password", () => {
     assert.strictEqual((await post(server.browser(), "/auth/reset", { token, password: "encore une phrase" })).status, 404)
 
     const printed = execFileSync("node", ["src/server/reset-password.ts", "dan@example.com"], { env: server.env, encoding: "utf8" })
-    const again = /mot-de-passe\/(\S+)/.exec(printed)?.[1]
+    const again = /password\/(\S+)/.exec(printed)?.[1]
     await server.sql("UPDATE users SET reset_expires_at = now() - interval '1 second'")
     assert.strictEqual((await post(server.browser(), "/auth/reset", { token: again, password: "encore une phrase" })).status, 404)
   })
@@ -104,8 +104,8 @@ describe("accounts with a password", () => {
     const b = server.browser()
     const guess = (password: string) => post(b, "/auth/password", { email: "gil@example.com", password, invite: null })
     const answers = await Promise.all(Array.from({ length: 24 }, (_, i) => guess(`essai numéro ${i}`)))
-    assert.strictEqual(answers.filter((a) => /Trop d'essais/.test(a.body.message)).length, 4)
-    assert.match((await guess(PASSWORD)).body.message, /Trop d'essais/)
+    assert.strictEqual(answers.filter((a) => /Too many attempts/.test(a.body.message)).length, 4)
+    assert.match((await guess(PASSWORD)).body.message, /Too many attempts/)
     assert.strictEqual((await post(b, "/auth/password", { email: "alice@example.com", password: PASSWORD, invite: null })).status, 200)
   })
   it("keeps a disabled person out", async () => {
@@ -113,11 +113,11 @@ describe("accounts with a password", () => {
     const { id } = (await me(ida)).user
     await alice.call("PATCH", `/users/${id}`, { disabled: true })
     assert.isNull((await me(ida)).user)
-    assert.match((await post(ida, "/auth/password", { email: "ida@example.com", password: PASSWORD, invite: null })).body.message, /désactivé/)
+    assert.match((await post(ida, "/auth/password", { email: "ida@example.com", password: PASSWORD, invite: null })).body.message, /disabled/)
   })
   it("sends the addresses of the single sign-on to its own page", async () => {
     const go = async (path: string) => (await server.browser().fetch(path)).headers.get("location")
-    assert.strictEqual(await go("/auth/login?to=/corbeille"), "/connexion?to=%2Fcorbeille")
+    assert.strictEqual(await go("/auth/login?to=/trash"), "/sign-in?to=%2Ftrash")
     assert.strictEqual(await go("/auth/login?invite=abc"), "/invitation/abc")
   })
 })

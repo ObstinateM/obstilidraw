@@ -4,6 +4,7 @@ import { NotFound } from "../shared/Api.ts"
 import type { Element } from "../shared/Domain.ts"
 import { alive, byIndex, difference, mergeInto, searchText } from "../shared/elements.ts"
 import type { ClientMessage, Live, Peer, ServerMessage } from "../shared/Protocol.ts"
+import { says } from "../shared/messages.ts"
 import { DbLayer } from "./Db.ts"
 
 /** Edits closer than this belong to the same entry of the history. */
@@ -58,15 +59,14 @@ export const sharedState = (state: Readonly<Record<string, unknown>>): Record<st
 
 const nonce = () => Math.floor(Math.random() * 2 ** 31)
 
-const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`
 export const describe = (before: ReadonlyArray<Element>, after: ReadonlyArray<Element>): string => {
   const d = difference(before, after)
   const parts = [
-    d.added.length > 0 ? plural(d.added.length, "ajouté") : "",
-    d.changed.length > 0 ? plural(d.changed.length, "modifié") : "",
-    d.removed > 0 ? plural(d.removed, "supprimé") : ""
-  ].filter((p) => p !== "")
-  return parts.length === 0 ? "aucun changement visible" : parts.join(", ")
+    d.added.length === 1 ? says("1 added") : says("{n} added", { n: d.added.length }),
+    d.changed.length === 1 ? says("1 changed") : says("{n} changed", { n: d.changed.length }),
+    d.removed === 1 ? says("1 deleted") : says("{n} deleted", { n: d.removed })
+  ].filter((p) => !p.startsWith("0 "))
+  return parts.length === 0 ? says("no visible change") : parts.join(", ")
 }
 
 /**
@@ -177,7 +177,7 @@ export class Rooms extends Context.Service<Rooms, {
           const rows = yield* sql<{ elements: Array<Element>; appState: Record<string, unknown>; rev: number }>`
             SELECT elements, app_state, rev FROM drawings WHERE id = ${id}`.pipe(Effect.orDie)
           const row = rows[0]
-          if (row === undefined) return yield* new NotFound({ message: "Ce dessin n'existe pas" })
+          if (row === undefined) return yield* new NotFound({ message: says("This drawing does not exist") })
           const room: Room = {
             id,
             elements: new Map(row.elements.map((e) => [e.id, e])),

@@ -9,7 +9,7 @@ const ai = createServer((request, response) => {
   request.on("data", (c: Buffer) => chunks.push(c)).on("end", () => {
     const content = Buffer.concat(chunks).includes("data:image/png")
       ? "<!DOCTYPE html><html lang=\"fr\"><head><title>Page</title></head><body><h1>Catalogue</h1><script>document.title = 'non'</script></body></html>"
-      : "flowchart TD\n  A[Demande] --> B{Disponible ?}\n  B -->|oui| C[Prêt]\n  B -->|non| D[File d'attente]"
+      : "flowchart TD\n  A[Request] --> B{Available?}\n  B -->|yes| C[Loan]\n  B -->|no| D[Waiting list]"
     response.writeHead(200, { "content-type": "application/json" })
     response.end(JSON.stringify({
       id: "c1", object: "chat.completion", model: "test", created: 1,

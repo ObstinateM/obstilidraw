@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { lazy, type ReactNode, Suspense, useState } from "react"
 import { api, ApiError, raw, run, setLink } from "../api.ts"
+import { t } from "../i18n.ts"
 import { Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
+import { OtherLanguage } from "../pages/parts.tsx"
 import { Button, Empty, Field, LinkButton, Loading, Notice } from "../ui.tsx"
 import { Editor } from "./Editor.tsx"
 import type { Opened } from "./EditorPage.tsx"
@@ -36,11 +38,12 @@ const Password = ({ onOpen, token }: { readonly token: string; readonly onOpen: 
       }}
     >
       <Mark size={48} />
-      <h1 className="hand">Ce dessin est protégé</h1>
-      <p className="muted">La personne qui vous a envoyé le lien connaît le mot de passe.</p>
-      <Field label="Mot de passe" type="password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
-      <Button type="submit" kind="primary" className="big" busy={busy}>Ouvrir le dessin</Button>
+      <h1 className="hand">{t("This drawing is protected")}</h1>
+      <p className="muted">{t("The person who sent you the link knows the password.")}</p>
+      <Field label={t("Password")} type="password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
+      <Button type="submit" kind="primary" className="big" busy={busy}>{t("Open the drawing")}</Button>
       {problem !== "" && <Notice tone="bad">{problem}</Notice>}
+      <OtherLanguage />
     </form>
   )
 }
@@ -56,10 +59,11 @@ const GuestName = ({ onDone }: { readonly onDone: (name: string) => void }) => {
       }}
     >
       <Mark size={48} />
-      <h1 className="hand">Comment vous appeler ?</h1>
-      <p className="muted">Votre nom s'affiche à côté de votre curseur et de vos commentaires.</p>
-      <Field label="Votre nom" autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-      <Button type="submit" kind="primary" className="big">Continuer</Button>
+      <h1 className="hand">{t("What should we call you?")}</h1>
+      <p className="muted">{t("Your name shows next to your pointer and your comments.")}</p>
+      <Field label={t("Your name")} autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+      <Button type="submit" kind="primary" className="big">{t("Continue")}</Button>
+      <OtherLanguage />
     </form>
   )
 }
@@ -79,7 +83,7 @@ const Gate = ({ children, quiet = false, token }: { readonly token: string; read
     const gone = link.error instanceof ApiError && link.error.kind === "NotFound"
     return (
       <Empty title={link.error.message}>
-        {gone ? <p>Demandez une nouvelle adresse à la personne qui vous l'a envoyée.</p> : <Button onClick={() => void link.refetch()}>Réessayer</Button>}
+        {gone ? <p>{t("Ask the person who sent it for a new address.")}</p> : <Button onClick={() => void link.refetch()}>{t("Try again")}</Button>}
       </Empty>
     )
   }
@@ -96,10 +100,10 @@ const Gate = ({ children, quiet = false, token }: { readonly token: string; read
       />
     )
   }
-  return children({ drawingId: link.data.drawingId, guestName: guest ? name ?? "Visiteur" : null })
+  return children({ drawingId: link.data.drawingId, guestName: guest ? name ?? t("Visitor") : null })
 }
 
-const Board = ({ drawingId, fil, guestName, mode, panneau }: Entered & { readonly mode: "link" | "embed"; readonly panneau?: string | undefined; readonly fil?: string | undefined }) => {
+const Board = ({ drawingId, guestName, mode, panel, thread }: Entered & { readonly mode: "link" | "embed"; readonly panel?: string | undefined; readonly thread?: string | undefined }) => {
   const user = useQuery(me).data?.user ?? null
   const opened = useQuery({
     queryKey: ["open", drawingId, "link"],
@@ -110,7 +114,7 @@ const Board = ({ drawingId, fil, guestName, mode, panneau }: Entered & { readonl
   })
   if (opened.isPending) return <Loading wide />
   if (opened.isError) return <Empty title={opened.error.message} />
-  return <Editor opened={opened.data} user={user} mode={mode} guestName={guestName} startPanel={panneau} thread={fil} />
+  return <Editor opened={opened.data} user={user} mode={mode} guestName={guestName} startPanel={panel} thread={thread} />
 }
 
 const link = getRouteApi("/l/$token")
@@ -120,7 +124,7 @@ export const LinkPage = () => {
   return <Gate key={token} token={token}>{(entered) => <Board {...entered} {...search} mode="link" />}</Gate>
 }
 
-const follow = getRouteApi("/l/$token/suivre")
+const follow = getRouteApi("/l/$token/follow")
 export const LinkFollowPage = () => {
   const { token } = follow.useParams()
   return (
@@ -130,7 +134,7 @@ export const LinkFollowPage = () => {
           <Follow
             id={drawingId}
             guestName={guestName}
-            exit={<LinkButton to="/l/$token" params={{ token }} search={{ panneau: undefined, fil: undefined }}>Voir le dessin</LinkButton>}
+            exit={<LinkButton to="/l/$token" params={{ token }} search={{ panel: undefined, thread: undefined }}>{t("See the drawing")}</LinkButton>}
           />
         </Suspense>
       )}
@@ -146,7 +150,7 @@ export const EmbedPage = () => {
       {(entered) => (
         <>
           <Board {...entered} mode="embed" />
-          <a className="embed-link" href={`/l/${token}`} target="_blank" rel="noreferrer"><Mark size={18} />Ouvrir dans Obstilidraw</a>
+          <a className="embed-link" href={`/l/${token}`} target="_blank" rel="noreferrer"><Mark size={18} />{t("Open in Obstilidraw")}</a>
         </>
       )}
     </Gate>

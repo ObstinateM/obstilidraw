@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
+import { t } from "../i18n.ts"
 import { useMe } from "../queries.ts"
 
-const Section = ({ to, children }: { readonly to: "/reglages" | "/reglages/api" | "/reglages/ia" | "/equipe"; readonly children: string }) => (
+const Section = ({ to, children }: { readonly to: "/settings" | "/settings/api" | "/settings/ai" | "/team"; readonly children: string }) => (
   <Link to={to} activeOptions={{ exact: true }}>{children}</Link>
 )
 
@@ -10,11 +11,11 @@ export const SettingsFrame = ({ children }: { readonly children: ReactNode }) =>
   const admin = useMe().user.role === "admin"
   return (
     <main className="main narrow settings">
-      <nav aria-label="Réglages">
-        {admin && <Section to="/reglages">Instance</Section>}
-        <Section to="/reglages/api">API et MCP</Section>
-        <Section to="/reglages/ia">Assistant</Section>
-        {admin ? <Section to="/equipe">Personnes</Section> : <Section to="/reglages">Mes données</Section>}
+      <nav aria-label={t("Settings")}>
+        {admin && <Section to="/settings">Instance</Section>}
+        <Section to="/settings/api">{t("API and MCP")}</Section>
+        <Section to="/settings/ai">Assistant</Section>
+        {admin ? <Section to="/team">{t("People")}</Section> : <Section to="/settings">{t("My data")}</Section>}
       </nav>
       <div className="grow">{children}</div>
     </main>

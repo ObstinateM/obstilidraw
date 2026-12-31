@@ -2,15 +2,16 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { type Access, allows, type DrawingSummary, type Invite, type Member, type ShareLink, type User } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
-import { date, plural } from "../format.ts"
+import { date } from "../format.ts"
+import { named, plural, quoted, rich, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import { CopyButton, CopyField } from "../pages/parts.tsx"
 import { client, refresh } from "../queries.ts"
 import { Bones, Button, Dialog, Field, PersonLine, Select, Toggle, useSay } from "../ui.tsx"
 
-const LEVELS: ReadonlyArray<readonly [Access, string]> = [["read", "Lecture"], ["comment", "Commentaire"], ["edit", "Édition"], ["manage", "Gestion"]]
+const LEVELS: ReadonlyArray<readonly [Access, string]> = [["read", t("Can view")], ["comment", t("Can comment")], ["edit", t("Can edit")], ["manage", t("Can manage")]]
 type LinkAccess = ShareLink["access"]
-const LINK_LEVELS: ReadonlyArray<readonly [LinkAccess, string]> = [["read", "Lecture seule"], ["comment", "Commentaire"], ["edit", "Édition"]]
+const LINK_LEVELS: ReadonlyArray<readonly [LinkAccess, string]> = [["read", t("View only")], ["comment", t("Can comment")], ["edit", t("Can edit")]]
 const DAY = 24 * 3600 * 1000
 
 const useAct = () => {
@@ -39,13 +40,13 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const again = () => refresh("drawing-members", "drawings")
 
   const right = (m: Member) => {
-    if (m.inherited) return <span className="muted small">{m.access === "manage" ? "Admin" : `${LEVELS.find(([v]) => v === m.access)?.[1]}, par la collection`}</span>
+    if (m.inherited) return <span className="muted small">{m.access === "manage" ? "Admin" : t("{right}, through the collection", { right: LEVELS.find(([v]) => v === m.access)?.[1] ?? "" })}</span>
     return (
       <Select
-        label={`Droit de ${m.user.name}`}
+        label={t("Rights of {name}", { name: m.user.name })}
         value={m.access}
         disabled={busy}
-        options={[...LEVELS.filter(([v]) => allows(drawing.access, v) || v === m.access), ["", "Retirer"]]}
+        options={[...LEVELS.filter(([v]) => allows(drawing.access, v) || v === m.access), ["", t("Remove")]]}
         onPick={(v) =>
           void act(async () => {
             const at = { params: { ...params, user: m.user.id } }
@@ -66,20 +67,25 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
           void act(async () => {
             const { invite } = await run(api.sharing.invite({ params, payload: { email: email.trim(), access } }))
             setInvited(invite)
-            if (invite === null) say("Ajouté au dessin")
+            if (invite === null) say(t("Added to the drawing"))
             setEmail("")
             await again()
           })
         }}
       >
-        <Field label="Inviter par adresse e-mail" type="email" required placeholder="theo@example.fr" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Select label="Droit de la personne invitée" value={access} options={LEVELS.slice(0, 3)} onPick={(v) => setAccess(v as LinkAccess)} />
-        <Button type="submit" kind="primary" busy={busy} disabled={email.trim() === ""}>Inviter</Button>
+        <Field label={t("Invite by e-mail address")} type="email" required placeholder={t("theo@example.com")} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Select label={t("Rights of the person invited")} value={access} options={LEVELS.slice(0, 3)} onPick={(v) => setAccess(v as LinkAccess)} />
+        <Button type="submit" kind="primary" busy={busy} disabled={email.trim() === ""}>{t("Invite")}</Button>
       </form>
       {invited?.url != null && (
         <div className="box stack">
-          <p><strong>{invited.email}</strong> n'a pas encore de compte. Envoyez-lui cette adresse, valable jusqu'au {date(invited.expiresAt)}. Obstilidraw n'envoie pas d'e-mail.</p>
-          <CopyField label="Adresse d'invitation" value={invited.url} done="Invitation copiée" />
+          <p>
+            {rich("{email} does not have an account yet. Send them this address, valid until {date}. Obstilidraw does not send e-mail.", {
+              email: <strong>{invited.email}</strong>,
+              date: date(invited.expiresAt)
+            })}
+          </p>
+          <CopyField label={t("Invitation address")} value={invited.url} done={t("Invitation copied")} />
         </div>
       )}
       {list.isPending && <Bones rows={3} faces />}
@@ -87,14 +93,19 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
       <ul className="list">
         {direct.map((m) => (
           <li key={m.user.id}>
-            <PersonLine person={m.user.id === user?.id ? { ...m.user, name: `${m.user.name} (vous)` } : m.user} under={m.email} />
+            <PersonLine person={m.user.id === user?.id ? { ...m.user, name: t("{name} (you)", { name: m.user.name }) } : m.user} under={m.email} />
             {right(m)}
           </li>
         ))}
       </ul>
       {inherited > 0 && (
         <p className="muted small">
-          {plural(inherited, "autre membre", "autres membres")} de la collection {drawing.collectionName} y {inherited > 1 ? "ont" : "a"} aussi accès.
+          {plural(
+            inherited,
+            "{n} other member of the collection {name} also has access.",
+            "{n} other members of the collection {name} also have access.",
+            { name: named(drawing.collectionName) }
+          )}
         </p>
       )}
     </section>
@@ -135,13 +146,13 @@ const PublicLink = ({ id }: { readonly id: string }) => {
 
   if (link.isPending) return <section className="share-link"><Bones rows={3} faces /></section>
   if (link.isError) return <section className="share-link"><p className="muted">{link.error.message}</p></section>
-  const title = <h3 className="row"><Icon name="link" />Lien public</h3>
+  const title = <h3 className="row"><Icon name="link" />{t("Public link")}</h3>
   if (current === null) {
     return (
       <section className="share-link">
         {title}
-        <p className="muted">Les personnes qui ont l'adresse ouvrent le dessin sans compte. Vous pouvez la révoquer à tout moment.</p>
-        <div><Button kind="primary" icon="link" busy={busy} onClick={() => void save({})}>Créer un lien</Button></div>
+        <p className="muted">{t("Anyone with the address opens the drawing without an account. You can revoke it at any time.")}</p>
+        <div><Button kind="primary" icon="link" busy={busy} onClick={() => void save({})}>{t("Create a link")}</Button></div>
       </section>
     )
   }
@@ -149,21 +160,21 @@ const PublicLink = ({ id }: { readonly id: string }) => {
   return (
     <section className="share-link">
       {title}
-      <Select label="Droit du lien" className="select full" value={current.access} disabled={busy} options={LINK_LEVELS} onPick={(v) => void save({ access: v as LinkAccess })} />
+      <Select label={t("Rights of the link")} className="select full" value={current.access} disabled={busy} options={LINK_LEVELS} onPick={(v) => void save({ access: v as LinkAccess })} />
       <div className="copy-line">
-        <Field label="Adresse" hidden readOnly value={address} onFocus={(e) => e.target.select()} />
-        <CopyButton text={address} done="Lien copié" />
+        <Field label={t("Address")} hidden readOnly value={address} onFocus={(e) => e.target.select()} />
+        <CopyButton text={address} done={t("Link copied")} />
       </div>
       <div>
         <Toggle
-          label={current.expiresAt === null ? "Expiration" : `Expire le ${date(current.expiresAt)}`}
+          label={current.expiresAt === null ? t("Expiry date") : t("Expires on {date}", { date: date(current.expiresAt) })}
           checked={current.expiresAt !== null}
           disabled={busy}
           onToggle={(on) => void save({ expiresAt: on ? new Date(Date.now() + 30 * DAY) : null })}
         />
         {current.expiresAt !== null && (
           <Field
-            label="Dernier jour"
+            label={t("Last day")}
             hidden
             type="date"
             min={dayOf(new Date())}
@@ -174,7 +185,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
           />
         )}
         <Toggle
-          label="Protéger par un mot de passe"
+          label={t("Protect with a password")}
           checked={current.hasPassword || asking}
           disabled={busy}
           onToggle={(on) => {
@@ -191,19 +202,19 @@ const PublicLink = ({ id }: { readonly id: string }) => {
               void save({ password })
             }}
           >
-            <Field label="Mot de passe du lien" hidden type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder="Au moins 8 caractères" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <Button type="submit" kind="primary" busy={busy}>Protéger</Button>
+            <Field label={t("Password of the link")} hidden type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder={t("At least 8 characters")} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Button type="submit" kind="primary" busy={busy}>{t("Protect")}</Button>
           </form>
         )}
         <Toggle
-          label="Autoriser les commentaires sans compte"
+          label={t("Allow comments without an account")}
           checked={current.guestComments}
           disabled={busy}
           onToggle={(on) => void save({ guestComments: on })}
         />
       </div>
       <label className="stack tight small">
-        <strong>Intégrer dans une page</strong>
+        <strong>{t("Embed in a page")}</strong>
         <textarea
           className="input mono"
           readOnly
@@ -213,17 +224,17 @@ const PublicLink = ({ id }: { readonly id: string }) => {
         />
       </label>
       <div className="row wrap">
-        <a className="btn soft" href={address} target="_blank" rel="noreferrer"><Icon name="eye" /><span>Voir comme un visiteur</span></a>
+        <a className="btn soft" href={address} target="_blank" rel="noreferrer"><Icon name="eye" /><span>{t("See it as a visitor")}</span></a>
         <Button
           kind="danger"
           busy={busy}
           onClick={() => void act(async () => {
             await run(api.sharing.revokeLink({ params }))
             client.setQueryData(key, null)
-            say("Lien révoqué : l'adresse ne fonctionne plus")
+            say(t("Link revoked: the address no longer works"))
           })}
         >
-          Révoquer
+          {t("Revoke")}
         </Button>
       </div>
     </section>
@@ -231,7 +242,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
 }
 
 export const ShareDialog = ({ drawing, onClose, user }: { readonly drawing: DrawingSummary; readonly user: User | null; readonly onClose: () => void }) => (
-  <Dialog title={`Partager « ${drawing.title} »`} width={860} onClose={onClose}>
+  <Dialog title={t("Share {title}", { title: quoted(drawing.title) })} width={860} onClose={onClose}>
     <div className="share">
       <Members drawing={drawing} user={user} />
       <PublicLink id={drawing.id} />

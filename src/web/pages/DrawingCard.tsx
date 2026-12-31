@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { allows, type Collection, type DrawingSummary, type Person } from "../../shared/Domain.ts"
 import { api, run, urlOf } from "../api.ts"
-import { ago, plural } from "../format.ts"
+import { ago } from "../format.ts"
+import { named, plural, quoted, t } from "../i18n.ts"
 import { forgetDrawing, type LocalDrawing } from "../offline.ts"
 import { collections, refresh, useMe } from "../queries.ts"
 import { useTheme } from "../theme.ts"
@@ -37,14 +38,14 @@ const Thumbnail = ({ drawing, local }: { readonly drawing: DrawingSummary; reado
 }
 
 const names = (people: ReadonlyArray<Person>, me: string): string => {
-  const [first, ...rest] = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me)).map((p) => (p.id === me ? "vous" : p.name))
-  return rest.length === 0 ? first ?? "" : rest.length === 1 ? `${first} et ${rest[0]}` : `${first} et ${rest.length} autres`
+  const [first, ...rest] = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me)).map((p) => (p.id === me ? t("you") : p.name))
+  return rest.length === 0 ? first ?? "" : rest.length === 1 ? t("{a} and {b}", { a: first ?? "", b: rest[0] ?? "" }) : t("{name} and {n} others", { name: first ?? "", n: rest.length })
 }
 
 /** Holds the place of a card while the list is on its way. */
 export const CardBones = ({ count = 8 }: { readonly count?: number }) => (
   <div className="grid" role="status">
-    <span className="sr">Chargement</span>
+    <span className="sr">{t("Loading")}</span>
     {Array.from({ length: count }, (_, i) => (
       <div key={i} className="card" aria-hidden="true">
         <div className="bones">
@@ -62,7 +63,7 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
   const open = (all.data ?? []).filter((c) => c.id !== drawing.collectionId && allows(c.access, "edit"))
   const [to, setTo] = useState<Collection | null>(null)
   return (
-    <Dialog title={`Déplacer ${titleOf(drawing)}`} onClose={onClose}>
+    <Dialog title={t("Move {title}", { title: titleOf(drawing) })} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -70,22 +71,22 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
         }}
       >
         {open.length === 0
-          ? <p className="muted">Il n'y a pas d'autre collection où vous pouvez dessiner.</p>
+          ? <p className="muted">{t("There is no other collection where you can draw.")}</p>
           : (
             <fieldset className="choices">
-              <legend>Vers la collection</legend>
+              <legend>{t("To the collection")}</legend>
               {open.map((c) => (
                 <label key={c.id}>
                   <input type="radio" name="collection" checked={to?.id === c.id} onChange={() => setTo(c)} />
-                  <span>{c.name}</span>
+                  <span>{named(c.name)}</span>
                 </label>
               ))}
             </fieldset>
           )}
-        <p className="muted small">Les personnes qui ont accès au dessin changent avec la collection.</p>
+        <p className="muted small">{t("Who can open the drawing changes with the collection.")}</p>
         <div className="dialog-actions">
-          <Button onClick={onClose}>Annuler</Button>
-          <Button type="submit" kind="primary" busy={move.isPending} disabled={to === null}>Déplacer</Button>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button type="submit" kind="primary" busy={move.isPending} disabled={to === null}>{t("Move")}</Button>
         </div>
       </form>
     </Dialog>
@@ -93,9 +94,9 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
 }
 
 const FORMATS = [
-  ["excalidraw", "Fichier .excalidraw", "Se rouvre et se modifie dans Obstilidraw ou dans Excalidraw, images comprises."],
-  ["png", "Image PNG", "Pour un document, une présentation ou une messagerie."],
-  ["svg", "Image SVG", "Reste nette à toutes les tailles."]
+  ["excalidraw", t(".excalidraw file"), t("Opens in Obstilidraw or Excalidraw and stays editable, images included.")],
+  ["png", t("PNG image"), t("For a document, a presentation or a chat.")],
+  ["svg", t("SVG image"), t("Stays sharp at any size.")]
 ] as const
 
 const Export = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly onClose: () => void }) => {
@@ -105,18 +106,18 @@ const Export = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readon
     [],
     (_, format) => {
       onClose()
-      say(`« ${drawing.title}.${format} » est dans vos téléchargements`)
+      say(t("{name} is in your downloads", { name: quoted(`${drawing.title}.${format}`) }))
     }
   )
   return (
-    <Dialog title={`Exporter ${titleOf(drawing)}`} onClose={onClose}>
+    <Dialog title={t("Export {title}", { title: titleOf(drawing) })} onClose={onClose}>
       <div className="dialog-body formats">
         {FORMATS.map(([format, name, use]) => (
           <div key={format} className="line">
             <div className="grow"><strong>{name}</strong><div className="muted small">{use}</div></div>
             <Button
               icon="dl"
-              aria-label={`Télécharger : ${name}`}
+              aria-label={t("Download: {name}", { name })}
               busy={save.isPending && save.variables === format}
               disabled={save.isPending}
               onClick={() => save.mutate(format)}
@@ -142,35 +143,35 @@ export const DrawingCard = ({ drawing, local, under }: {
   const close = () => setDialog(null)
   const params = { id: drawing.id }
 
-  const restore = useChange(() => run(api.drawings.untrash({ params })), LISTS, () => say(`${titleOf(drawing)} est de retour`),
-    { busy: () => `Retour de ${titleOf(drawing)}` })
+  const restore = useChange(() => run(api.drawings.untrash({ params })), LISTS, () => say(t("{title} is back", { title: titleOf(drawing) })),
+    { busy: () => t("Bringing back {title}", { title: titleOf(drawing) }) })
   const trash = useChange(() => run(api.drawings.trash({ params })), LISTS, () =>
-    say(`${titleOf(drawing)} est à la corbeille`, { label: "Annuler", run: () => restore.mutate() }), { now: () => editLists(drawing.id, null) })
+    say(t("{title} is in the trash", { title: titleOf(drawing) }), { label: t("Undo"), run: () => restore.mutate() }), { now: () => editLists(drawing.id, null) })
   const copy = useChange(() => run(api.drawings.copy({ params })), LISTS, (made) =>
-    say(`${titleOf(made)} est dans ${made.collectionName}`, {
-      label: "Ouvrir",
+    say(t("{title} is in {place}", { title: titleOf(made), place: named(made.collectionName) }), {
+      label: t("Open"),
       run: () => void navigate({ to: "/d/$id", params: { id: made.id }, search: {} })
-    }), { busy: () => `Copie de ${titleOf(drawing)}` })
+    }), { busy: () => t("Copying {title}", { title: titleOf(drawing) }) })
 
   const onlyHere = local?.isNew === true
   const edits = allows(drawing.access, "edit")
   const items: ReadonlyArray<MenuItem> = onlyHere
-    ? [{ label: "Supprimer de cet appareil", icon: "trash", danger: true, onPick: () => setDialog("forget") }]
+    ? [{ label: t("Delete from this device"), icon: "trash", danger: true, onPick: () => setDialog("forget") }]
     : [
-      ...(edits ? [{ label: "Renommer", icon: "pen", onPick: () => setDialog("rename") } as const] : []),
-      ...(user.role !== "read" ? [{ label: "Dupliquer", icon: "copy", onPick: () => copy.mutate() } as const] : []),
-      ...(edits ? [{ label: "Déplacer", icon: "move", onPick: () => setDialog("move") } as const] : []),
-      { label: "Exporter", icon: "dl", onPick: () => setDialog("export") },
-      ...(edits ? [{ label: "Mettre à la corbeille", icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : [])
+      ...(edits ? [{ label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") } as const] : []),
+      ...(user.role !== "read" ? [{ label: t("Duplicate"), icon: "copy", onPick: () => copy.mutate() } as const] : []),
+      ...(edits ? [{ label: t("Move"), icon: "move", onPick: () => setDialog("move") } as const] : []),
+      { label: t("Export"), icon: "dl", onPick: () => setDialog("export") },
+      ...(edits ? [{ label: t("Move to trash"), icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : [])
     ]
 
   const live = drawing.live.length > 0
   const waiting = local !== undefined && isWaiting(local)
   const state = waiting
-    ? "À envoyer"
+    ? t("Waiting to be sent")
     : under ?? (live
-      ? `Ouvert par ${names(drawing.live, user.id)}`
-      : small && local !== undefined ? "Disponible hors ligne" : `Modifié ${ago(drawing.updatedAt)}`)
+      ? t("Opened by {names}", { names: names(drawing.live, user.id) })
+      : small && local !== undefined ? t("Available offline") : t("Edited {when}", { when: ago(drawing.updatedAt) }))
 
   return (
     <article
@@ -189,17 +190,17 @@ export const DrawingCard = ({ drawing, local, under }: {
             <strong className="clip">{drawing.title}</strong>
             <span className={`small clip ${live && !waiting && under === undefined ? "state-live" : "muted"}`}>{state}</span>
           </span>
-          {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "mention")}</Tag>}
-          <Avatars people={drawing.people} live={drawing.live} size={26} max={3} note="Sur ce dessin en ce moment" />
+          {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "{n} mention", "{n} mentions")}</Tag>}
+          <Avatars people={drawing.people} live={drawing.live} size={26} max={3} note={t("On this drawing right now")} />
         </span>
       </Link>
-      <Menu label={`Actions sur ${titleOf(drawing)}`} items={items} />
+      <Menu label={t("Actions on {title}", { title: titleOf(drawing) })} items={items} />
       {dialog === "rename" && (
         <Ask
-          title="Renommer le dessin"
-          field="Nom"
+          title={t("Rename the drawing")}
+          field={t("Name")}
           initial={drawing.title}
-          action="Renommer"
+          action={t("Rename")}
           onDone={async (title) => {
             const renamed = await run(api.drawings.update({ params, payload: { title } }))
             editLists(drawing.id, { title: renamed.title })
@@ -212,9 +213,9 @@ export const DrawingCard = ({ drawing, local, under }: {
       {dialog === "export" && <Export drawing={drawing} onClose={close} />}
       {dialog === "forget" && (
         <Ask
-          title={`Supprimer ${titleOf(drawing)} ?`}
-          text="Ce dessin n'existe que sur cet appareil : il n'a pas encore été envoyé au serveur et ne passera pas par la corbeille."
-          action="Supprimer"
+          title={t("Delete {title}?", { title: titleOf(drawing) })}
+          text={t("This drawing only exists on this device: it has not been sent to the server yet, and it will not go through the trash.")}
+          action={t("Delete")}
           danger
           onDone={() => forgetDrawing(drawing.id)}
           onClose={close}

@@ -6,14 +6,14 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { Element } from "../../shared/Domain.ts"
 import { alive, bounds, textOf } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
-import { plural } from "../format.ts"
+import { plural, t } from "../i18n.ts"
 import { CopyButton } from "../pages/parts.tsx"
 import { me } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Button, Empty, LinkButton, Segments, Select, useSay } from "../ui.tsx"
 import { cloneElements, type ExcalidrawImperativeAPI, fromExcalidraw, loadFonts, place, toExcalidraw, useView } from "./excalidraw.ts"
 
-const KINDS = [["flowchart", "Organigramme"], ["sequence", "Séquence"], ["er", "Entités et relations"], ["state", "États"]] as const
+const KINDS = [["flowchart", t("Flowchart")], ["sequence", t("Sequence")], ["er", t("Entities and relations")], ["state", t("States")]] as const
 type Kind = (typeof KINDS)[number][0]
 const MARGIN = 10
 const GAP = 80
@@ -52,7 +52,7 @@ const Proposal = ({ api, elements, files }: Proposed & { readonly api: Excalidra
         className="proposal"
         style={{ ...place(view, box.x - MARGIN, box.y - MARGIN), width: (box.width + 2 * MARGIN) * view.zoom, height: (box.height + 2 * MARGIN) * view.zoom }}
       >
-        <span>Proposition</span>
+        <span>{t("Proposal")}</span>
         <div ref={holder} />
       </div>
     </div>
@@ -63,11 +63,11 @@ const propose = async (api: ExcalidrawImperativeAPI, prompt: string, kind: Kind)
   const { mermaid } = await run(server.ai.diagram({ payload: { prompt, kind } }))
   const [{ parseMermaidToExcalidraw }] = await Promise.all([import("@excalidraw/mermaid-to-excalidraw"), loadFonts()])
   const parsed = await parseMermaidToExcalidraw(mermaid).catch(() => {
-    throw new Error("La réponse de l'IA n'est pas un schéma lisible. Relancez, ou précisez la demande.")
+    throw new Error(t("The answer of the AI is not a readable diagram. Try again, or say more."))
   })
   const made = fromExcalidraw(convertToExcalidrawElements(parsed.elements as never, { regenerateIds: true }))
   const size = bounds(made)
-  if (size === null) throw new Error("L'IA a rendu un schéma vide. Précisez la demande.")
+  if (size === null) throw new Error(t("The AI returned an empty diagram. Say more about what you want."))
   // Under what is already drawn, so that nothing is covered.
   const taken = bounds(alive(fromExcalidraw(api.getSceneElements())))
   const at = taken === null
@@ -121,13 +121,13 @@ const Diagram = ({ api, onShow }: { readonly api: ExcalidrawImperativeAPI; reado
       }}
     >
       <label className="stack tight">
-        <strong>Décrivez le schéma</strong>
+        <strong>{t("Describe the diagram")}</strong>
         <textarea
           className="input"
           rows={5}
           maxLength={8000}
           value={prompt}
-          placeholder="Un lecteur demande un livre déjà sorti. Il rejoint la file d'attente et reçoit un message quand le livre revient."
+          placeholder={t("A reader asks for a book that is already out. They join the queue and get a message when the book comes back.")}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation()
@@ -135,17 +135,17 @@ const Diagram = ({ api, onShow }: { readonly api: ExcalidrawImperativeAPI; reado
           }}
         />
       </label>
-      <Select label="Type de schéma" className="select full" value={kind} options={KINDS} onPick={(v) => setKind(v as Kind)} />
+      <Select label={t("Kind of diagram")} className="select full" value={kind} options={KINDS} onPick={(v) => setKind(v as Kind)} />
       <Button type="submit" kind={proposed === null ? "primary" : "soft"} icon="spark" busy={busy} disabled={prompt.trim().length < 3}>
-        {busy ? "L'IA dessine" : proposed === null ? "Dessiner" : "Refaire"}
+        {busy ? t("The AI is drawing") : proposed === null ? t("Draw") : t("Redo")}
       </Button>
       {proposed !== null && (
         <div className="box" role="status">
-          <strong>Proposition prête</strong>
-          <p>{plural(proposed.elements.length, "élément modifiable", "éléments modifiables")}, entourés sur le dessin.</p>
+          <strong>{t("Proposal ready")}</strong>
+          <p>{plural(proposed.elements.length, "{n} editable element, outlined on the drawing.", "{n} editable elements, outlined on the drawing.")}</p>
           <div className="row">
-            <Button kind="primary" icon="check" onClick={keep}>Garder</Button>
-            <Button onClick={() => setProposed(null)}>Écarter</Button>
+            <Button kind="primary" icon="check" onClick={keep}>{t("Keep")}</Button>
+            <Button onClick={() => setProposed(null)}>{t("Discard")}</Button>
           </div>
         </div>
       )}
@@ -174,7 +174,7 @@ const Code = ({ api }: { readonly api: ExcalidrawImperativeAPI }) => {
   const say = useSay()
   const ask = async () => {
     const elements = picked(api)
-    if (elements.length === 0) return say("Dessinez d'abord une maquette")
+    if (elements.length === 0) return say(t("Draw a wireframe first"))
     setBusy(true)
     try {
       const image = await exportScene({
@@ -194,21 +194,21 @@ const Code = ({ api }: { readonly api: ExcalidrawImperativeAPI }) => {
   if (html === null) {
     return (
       <>
-        <p>Sélectionnez une maquette sur le dessin, ou rien pour tout prendre. L'IA en fait une page HTML.</p>
-        <Button kind="primary" icon="spark" busy={busy} onClick={() => void ask()}>{busy ? "L'IA écrit" : "Écrire le code"}</Button>
+        <p>{t("Select a wireframe on the drawing, or nothing to take everything. The AI turns it into an HTML page.")}</p>
+        <Button kind="primary" icon="spark" busy={busy} onClick={() => void ask()}>{busy ? t("The AI is writing") : t("Write the code")}</Button>
       </>
     )
   }
   return (
     <>
-      <h3>Aperçu</h3>
+      <h3>{t("Preview")}</h3>
       {/* No permission at all: the generated page runs no script and reaches nothing of this site. */}
-      <iframe className="code-preview" title="Aperçu de la page" sandbox="" srcDoc={html} />
+      <iframe className="code-preview" title={t("Preview of the page")} sandbox="" srcDoc={html} />
       <h3>Code</h3>
       <pre tabIndex={0}>{html}</pre>
       <div className="row">
-        <CopyButton kind="primary" text={html} done="Code copié" />
-        <Button icon="spark" busy={busy} onClick={() => void ask()}>Refaire</Button>
+        <CopyButton kind="primary" text={html} done={t("Code copied")} />
+        <Button icon="spark" busy={busy} onClick={() => void ask()}>{t("Redo")}</Button>
       </div>
     </>
   )
@@ -223,18 +223,18 @@ export const AssistantPanel = ({ api, onShow, onTab, tab }: {
   const ready = useQuery(me).data?.instance.ai === true
   if (!ready) {
     return (
-      <Empty title="L'assistant attend une clé">
-        <p>Il fonctionne avec la clé d'un fournisseur d'IA : celle de l'instance, ou la vôtre.</p>
-        <LinkButton to="/reglages/ia" icon="key">Ajouter une clé</LinkButton>
+      <Empty title={t("The assistant needs a key")}>
+        <p>{t("It works with the key of an AI provider: the one of the instance, or your own.")}</p>
+        <LinkButton to="/settings/ai" icon="key">{t("Add a key")}</LinkButton>
       </Empty>
     )
   }
   return (
     <>
-      <Segments label="Outil de l'assistant" value={tab} options={[["diagram", "Texte vers dessin"], ["code", "Maquette vers code"]]} onPick={onTab} />
+      <Segments label={t("Assistant tool")} value={tab} options={[["diagram", t("Text to drawing")], ["code", t("Wireframe to code")]]} onPick={onTab} />
       {tab === "diagram" ? <Diagram api={api} onShow={onShow} /> : <Code api={api} />}
       <p className="muted small panel-foot">
-        Le texte et la sélection partent chez le fournisseur choisi. <Link to="/reglages/ia">Utiliser ma clé</Link>
+        {t("The text and the selection go to the chosen provider.")} <Link to="/settings/ai">{t("Use my key")}</Link>
       </p>
     </>
   )

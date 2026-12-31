@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { allows, type Drawing } from "../../shared/Domain.ts"
 import type { Live } from "../../shared/Protocol.ts"
 import { api, currentLink, run } from "../api.ts"
+import { quoted, t } from "../i18n.ts"
 import { type Session, useSession } from "../editor/session.ts"
 import { useTitle } from "../pages/parts.tsx"
 import { me } from "../queries.ts"
@@ -13,11 +14,11 @@ import { Open, type Opened, useScene } from "./Open.tsx"
 import { useAwake } from "./screen.ts"
 import { Slide, useShow } from "./Slide.tsx"
 
-const route = getRouteApi("/signed-in/d/$id/suivre")
+const route = getRouteApi("/signed-in/d/$id/follow")
 
 export const FollowPage = () => {
   const { id } = route.useParams()
-  return <Follow id={id} guestName={null} exit={<LinkButton to="/d/$id" params={{ id }}>Voir le dessin</LinkButton>} />
+  return <Follow id={id} guestName={null} exit={<LinkButton to="/d/$id" params={{ id }}>{t("See the drawing")}</LinkButton>} />
 }
 
 /** `exit` leads back to the drawing. */
@@ -97,7 +98,7 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
   const mayComment = useMayComment(drawing)
   const running = shown !== null
   useAwake(running)
-  useTitle(`Suivre ${drawing.title}`)
+  useTitle(t("Follow {title}", { title: drawing.title }))
   useEffect(() => {
     if (running) return
     setHand(false)
@@ -105,11 +106,11 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
     setWriting(false)
   }, [running, setHand])
 
-  if (status === "denied") return <Empty title="Ce dessin ne vous est plus ouvert" />
+  if (status === "denied") return <Empty title={t("This drawing is no longer open to you")} />
   if (shown === null) {
     return (
-      <Empty title={ended ? "La présentation est terminée" : "La présentation n'a pas encore commencé"}>
-        <p>{ended ? "Si elle reprend, elle s'affichera ici d'elle-même." : "Gardez cette page ouverte : elle s'affichera d'elle-même."}</p>
+      <Empty title={ended ? t("The presentation is over") : t("The presentation has not started yet")}>
+        <p>{ended ? t("If it starts again, it will show here by itself.") : t("Keep this page open: it will show by itself.")}</p>
         {exit}
       </Empty>
     )
@@ -128,7 +129,7 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
       <header>
         <Avatar person={shown.presenter} size={36} />
         <h1>
-          <span className="clip">{shown.presenter.name} présente</span>
+          <span className="clip">{t("{name} is presenting", { name: shown.presenter.name })}</span>
           <span className="clip follow-title">{drawing.title}</span>
         </h1>
         {exit}
@@ -138,12 +139,12 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
           <Slide slide={slide} show={show} animate={drawing.deck.animate} dot={slide === presented ? live?.pointer ?? null : null} />
         </div>
         <div className="follow-caption">
-          {free && <Button kind="ghost" icon="back" aria-label="Diapositive précédente" disabled={index === 0} onClick={() => browse(-1)} />}
-          <p role="status">{index + 1} sur {slides.length} : {slide.title}</p>
-          {free && <Button kind="ghost" icon="next" aria-label="Diapositive suivante" disabled={index === slides.length - 1} onClick={() => browse(1)} />}
+          {free && <Button kind="ghost" icon="back" aria-label={t("Previous slide")} disabled={index === 0} onClick={() => browse(-1)} />}
+          <p role="status">{t("{n} of {total}: {title}", { n: index + 1, total: slides.length, title: slide.title })}</p>
+          {free && <Button kind="ghost" icon="next" aria-label={t("Next slide")} disabled={index === slides.length - 1} onClick={() => browse(1)} />}
         </div>
-        {slide !== presented && <Button onClick={() => setOwn(null)}>Revenir à la diapositive présentée</Button>}
-        {live === null && <p className="muted small follow-wait" role="status">Reconnexion en cours</p>}
+        {slide !== presented && <Button onClick={() => setOwn(null)}>{t("Back to the slide being presented")}</Button>}
+        {live === null && <p className="muted small follow-wait" role="status">{t("Reconnecting")}</p>}
       </main>
       <footer>
         {writing
@@ -151,9 +152,9 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
           : (
             <>
               <Button kind={hand ? "soft" : "primary"} icon="hand2" className="big" aria-pressed={hand} onClick={() => setHand(!hand)}>
-                {hand ? "Baisser la main" : "Demander la parole"}
+                {hand ? t("Lower my hand") : t("Ask to speak")}
               </Button>
-              {mayComment && <Button icon="chat" className="big" onClick={() => setWriting(true)}>Laisser un commentaire</Button>}
+              {mayComment && <Button icon="chat" className="big" onClick={() => setWriting(true)}>{t("Leave a comment")}</Button>}
             </>
           )}
       </footer>
@@ -188,7 +189,7 @@ const Remark = ({ drawing, guestName, onDone, slide }: {
               ...(guestName === null ? {} : { guestName })
             }
           }))
-          say("Commentaire envoyé")
+          say(t("Comment sent"))
           onDone()
         } catch (error) {
           say.error(error)
@@ -200,13 +201,13 @@ const Remark = ({ drawing, guestName, onDone, slide }: {
       }}
     >
       <label>
-        Commentaire sur « {about.title} »
+        {t("Comment on {title}", { title: quoted(about.title) })}
         {/* biome-ignore lint/a11y/noAutofocus: the field appears because the person has just asked to write */}
         <textarea className="input" rows={3} maxLength={5000} autoFocus value={body} onChange={(e) => setBody(e.target.value)} />
       </label>
       <div className="row">
-        <Button type="submit" kind="primary" className="big" busy={busy} disabled={body.trim() === ""}>Envoyer</Button>
-        <Button className="big" onClick={onDone}>Annuler</Button>
+        <Button type="submit" kind="primary" className="big" busy={busy} disabled={body.trim() === ""}>{t("Send")}</Button>
+        <Button className="big" onClick={onDone}>{t("Cancel")}</Button>
       </div>
     </form>
   )

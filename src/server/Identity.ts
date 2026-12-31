@@ -4,6 +4,7 @@ import { HttpServerRequest } from "effect/http"
 import { type Caller, CurrentCaller, Forbidden, Identify, Unauthorized } from "../shared/Api.ts"
 import { colorFor } from "../shared/elements.ts"
 import type { Role, User } from "../shared/Domain.ts"
+import { says } from "../shared/messages.ts"
 import { hmac, same, sha256, token } from "./Crypto.ts"
 import { DbLayer } from "./Db.ts"
 import { Settings } from "./Settings.ts"
@@ -62,14 +63,14 @@ export class Identity extends Context.Service<Identity, {
 
         const bearer = /^Bearer (obd_[\w-]+)$/.exec(request.headers["authorization"] ?? "")?.[1]
         if (request.headers["authorization"] !== undefined && bearer === undefined) {
-          return yield* new Unauthorized({ message: "Clé d'API illisible" })
+          return yield* new Unauthorized({ message: says("This API key cannot be read") })
         }
         if (bearer !== undefined) {
           const rows = yield* sql<UserRow & { keyId: string; write: boolean; collectionId: string | null }>`
             SELECT u.*, k.id AS key_id, k.write, k.collection_id FROM api_keys k JOIN users u ON u.id = k.user_id
             WHERE k.key_hash = ${sha256(bearer)} AND NOT u.disabled`
           const row = rows[0]
-          if (row === undefined) return yield* new Unauthorized({ message: "Clé d'API inconnue ou révoquée" })
+          if (row === undefined) return yield* new Unauthorized({ message: says("This API key is unknown or revoked") })
           yield* sql`UPDATE api_keys SET last_used_at = now() WHERE id = ${row.keyId}`
           return { user: toUser(row), key: { write: row.write, collectionId: row.collectionId }, link: null }
         }
@@ -99,7 +100,7 @@ export class Identity extends Context.Service<Identity, {
         const rows = yield* sql<UserRow>`
           INSERT INTO users (id, subject, email, name, color, role)
           VALUES (${id}, ${input.subject}, ${input.email}, ${input.name}, ${colorFor(id)}, ${input.role}) RETURNING *`
-        yield* sql`INSERT INTO collections (id, name, personal_of, created_by) VALUES (${crypto.randomUUID()}, 'Brouillons', ${id}, ${id})`
+        yield* sql`INSERT INTO collections (id, name, personal_of, created_by) VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id})`
         return toUser(rows[0]!)
       }, sql.withTransaction, Effect.orDie)
 
@@ -131,9 +132,9 @@ export const IdentifyLayer = Layer.effect(
 /** The signed-in user behind the call. Keys limited to reading are refused when `write` is asked. */
 export const requireUser = Effect.fnUntraced(function*(need: "read" | "write" = "read") {
   const caller = yield* CurrentCaller
-  if (caller.user === null) return yield* new Unauthorized({ message: "Connectez-vous pour continuer" })
+  if (caller.user === null) return yield* new Unauthorized({ message: says("Sign in to continue") })
   if (need === "write" && caller.key !== null && !caller.key.write) {
-    return yield* new Forbidden({ message: "Cette clé ne permet que la lecture" })
+    return yield* new Forbidden({ message: says("This key can only read") })
   }
   return caller.user
 })
@@ -141,7 +142,7 @@ export const requireUser = Effect.fnUntraced(function*(need: "read" | "write" = 
 /** An admin, in person: a key never manages the instance. */
 export const requireAdmin = Effect.gen(function*() {
   const caller = yield* CurrentCaller
-  if (caller.user === null) return yield* new Unauthorized({ message: "Connectez-vous pour continuer" })
-  if (caller.user.role !== "admin" || caller.key !== null) return yield* new Forbidden({ message: "Réservé aux admins" })
+  if (caller.user === null) return yield* new Unauthorized({ message: says("Sign in to continue") })
+  if (caller.user.role !== "admin" || caller.key !== null) return yield* new Forbidden({ message: says("Only for admins") })
   return caller.user
 })

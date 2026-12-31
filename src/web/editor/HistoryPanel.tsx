@@ -6,13 +6,18 @@ import { type ReactNode, useEffect, useState } from "react"
 import type { Drawing, Element, Version } from "../../shared/Domain.ts"
 import { boxOf } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
-import { moment } from "../format.ts"
+import { instant, moment } from "../format.ts"
+import { EDITOR_LANG, heard, quoted, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import { refresh, versions as versionsQuery } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Ask, Bones, Button, Loading, useSay } from "../ui.tsx"
 import { type ExcalidrawImperativeAPI, filesOf, filesRecord, place, toExcalidraw, useView, whenLoaded } from "./excalidraw.ts"
 import type { Session } from "./session.ts"
+
+/** The server names a version it brings back after the moment it dates from, in the format of machines. */
+const MOMENT = /\d{4}-\d\d-\d\dT[\d:.]+Z$/
+const nameOf = (name: string) => (MOMENT.test(name) ? heard(name).replace(MOMENT, (at) => instant(new Date(at))) : name)
 
 /** One old version, drawn over the editor, with what changed since the one before. */
 const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly version: Version }) => {
@@ -41,13 +46,13 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
       {files === null ? <Loading wide /> : (
         <Excalidraw
           onExcalidrawAPI={onApi}
-          langCode="fr-FR"
+          langCode={EDITOR_LANG}
           theme={theme}
           viewModeEnabled
           initialData={{ elements: toExcalidraw(version.elements), appState: { ...version.appState, viewModeEnabled: true }, files: filesRecord(files) }}
         />
       )}
-      <div className="editor-title"><Icon name="clock" size={16} /><h1>Version : {moment(version.createdAt).toLowerCase()}</h1></div>
+      <div className="editor-title"><Icon name="clock" size={16} /><h1>{t("Version: {when}", { when: instant(version.createdAt) })}</h1></div>
       <div className="pins">
         {marks.map((e: Element) => {
           const b = boxOf(e)
@@ -57,7 +62,7 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
               className={`mark ${added.has(e.id) ? "added" : "changed"}`}
               style={{ ...place(view, b.x - 6, b.y - 6), width: (b.width + 12) * view.zoom, height: (b.height + 12) * view.zoom }}
             >
-              <span>{added.has(e.id) ? "Ajouté" : "Modifié"}</span>
+              <span>{added.has(e.id) ? t("Added") : t("Changed")}</span>
             </span>
           )
         })}
@@ -111,10 +116,10 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
   return (
     <>
       <div className="versions">
-        {row(null, "Maintenant", Array.from(new Set(crowd)).join(", ") || "Vous")}
-        {list.data.map((v) => row(v.id, moment(v.createdAt), v.name !== null ? `« ${v.name} »` : `${v.authors.join(", ")} : ${v.summary}`))}
+        {row(null, t("Now"), Array.from(new Set(crowd)).join(", ") || t("You"))}
+        {list.data.map((v) => row(v.id, moment(v.createdAt), v.name !== null ? quoted(nameOf(v.name)) : t("{names}: {what}", { names: v.authors.join(", "), what: v.summary.split(", ").map(heard).join(", ") })))}
       </div>
-      {editable && <p className="muted small">Restaurer crée une nouvelle version : rien n'est perdu.</p>}
+      {editable && <p className="muted small">{t("Restoring makes a new version: nothing is lost.")}</p>}
       <div className="stack tight">
         {picked !== null && editable && (
           <Button
@@ -128,7 +133,7 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
               onRestored()
             })}
           >
-            Restaurer cette version
+            {t("Restore this version")}
           </Button>
         )}
         {picked !== null && (
@@ -139,20 +144,20 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
               const copy = await run(server.drawings.copyVersion({ params: { id: drawing.id, version: picked } }))
               await refresh("drawings", "collections")
               onShow(null)
-              await navigate({ to: "/d/$id", params: { id: copy.id }, search: { panneau: undefined, fil: undefined, element: undefined } })
+              await navigate({ to: "/d/$id", params: { id: copy.id }, search: {} })
             })}
           >
-            Ouvrir comme copie
+            {t("Open as a copy")}
           </Button>
         )}
-        {editable && <Button icon="text" onClick={() => setNaming(true)}>{picked === null ? "Nommer la version actuelle" : "Nommer la version"}</Button>}
+        {editable && <Button icon="text" onClick={() => setNaming(true)}>{picked === null ? t("Name the current version") : t("Name the version")}</Button>}
       </div>
       {naming && (
         <Ask
-          title="Nommer la version"
-          field="Nom"
-          initial={list.data.find((v) => v.id === picked)?.name ?? ""}
-          action="Enregistrer"
+          title={t("Name the version")}
+          field={t("Name")}
+          initial={nameOf(list.data.find((v) => v.id === picked)?.name ?? "")}
+          action={t("Save")}
           onDone={async (name) => {
             await (picked === null
               ? run(server.drawings.nameVersion({ params: { id: drawing.id }, payload: { name } }))

@@ -24,7 +24,7 @@ test("a new instance without any provider, opened over plain HTTP", async ({ bro
     await page.waitForURL(/\/d\//)
     await expect(page.locator("canvas").first()).toBeVisible()
 
-    await page.goto("/equipe")
+    await page.goto("/team")
     await page.getByRole("button", { name: "Inviter" }).click()
     await page.getByLabel("Adresse e-mail").fill("bob@example.com")
     await page.getByRole("button", { name: "Créer le lien" }).click()
@@ -50,14 +50,14 @@ test("a new instance without any provider, opened over plain HTTP", async ({ bro
     await expect(bob.getByRole("button", { name: "Nouveau dessin" }).first()).toBeVisible()
 
     await context.clearCookies()
-    await page.goto("/corbeille")
+    await page.goto("/trash")
     await page.getByLabel("Adresse e-mail").fill("alice@example.com")
     await page.getByLabel("Mot de passe").fill("pas la bonne")
     await page.getByRole("button", { name: "Se connecter" }).click()
     await expect(page.getByRole("alert")).toContainText("ne correspond pas")
     await page.getByLabel("Mot de passe").fill(PASSWORD)
     await page.getByRole("button", { name: "Se connecter" }).click()
-    await expect(page).toHaveURL(/\/corbeille$/)
+    await expect(page).toHaveURL(/\/trash$/)
   } finally {
     await server.end()
   }

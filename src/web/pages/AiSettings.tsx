@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import type { AiSettings } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
+import { t } from "../i18n.ts"
 import { client, useMe } from "../queries.ts"
 import { Bones, Button, Field, Tag, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
@@ -10,7 +11,7 @@ import { SettingsFrame } from "./SettingsFrame.tsx"
 
 type Scope = "instance" | "mine"
 type Provider = AiSettings["provider"]
-const PROVIDERS: ReadonlyArray<readonly [Provider, string]> = [["anthropic", "Anthropic"], ["openai", "Compatible OpenAI"]]
+const PROVIDERS: ReadonlyArray<readonly [Provider, string]> = [["anthropic", "Anthropic"], ["openai", t("OpenAI compatible")]]
 const MODELS: Record<Provider, string> = { anthropic: "claude-sonnet-5-6", openai: "gpt-5" }
 
 const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSettings | null }) => {
@@ -25,11 +26,11 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
   // An undefined key would travel as null, which removes the saved one: leave it out.
   const save = useChange(() => put(key.trim() === "" ? {} : { key: key.trim() }), keys, () => {
     setKey("")
-    say("Réglages de l'assistant enregistrés")
+    say(t("Assistant settings saved"))
   })
   const remove = useChange(() => put({ key: null }), keys, () =>
     // An admin may also have set the key when starting the server: that one stays.
-    say(client.getQueryData(["ai", scope]) == null ? "Réglages retirés" : "Il reste la clé donnée au serveur par la variable AI_API_KEY"))
+    say(client.getQueryData(["ai", scope]) == null ? t("Settings removed") : t("The key given to the server by the variable AI_API_KEY remains")))
   const busy = save.isPending || remove.isPending
 
   return (
@@ -41,7 +42,7 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
       }}
     >
       <SelectField
-        label="Fournisseur"
+        label={t("Provider")}
         value={provider}
         options={PROVIDERS}
         onPick={(v) => {
@@ -50,39 +51,39 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
           setProvider(next)
         }}
       />
-      <Field label="Modèle" required value={model} onChange={(e) => setModel(e.target.value)} />
+      <Field label={t("Model")} required value={model} onChange={(e) => setModel(e.target.value)} />
       <Field
-        label="Adresse du service"
+        label={t("Service address")}
         type="url"
-        placeholder="Adresse habituelle du fournisseur"
+        placeholder={t("Usual address of the provider")}
         hint={provider === "openai"
-          ? "À remplir pour un autre service au même format, par exemple https://api.mistral.ai/v1"
-          : "À remplir seulement si vous passez par un relais."}
+          ? t("Fill it in for another service with the same format, for example https://api.mistral.ai/v1")
+          : t("Fill it in only if you go through a relay.")}
         value={baseUrl}
         onChange={(e) => setBaseUrl(e.target.value)}
       />
       <Field
-        label="Clé"
+        label={t("Key")}
         type="password"
         autoComplete="off"
-        placeholder={saved?.hasKey === true ? "Une clé est enregistrée" : ""}
+        placeholder={saved?.hasKey === true ? t("A key is saved") : ""}
         hint={saved?.hasKey === true
-          ? "Laissez vide pour garder la clé enregistrée. Elle n'est jamais affichée."
-          : "Gardée sur le serveur, jamais affichée ensuite."}
+          ? t("Leave it empty to keep the saved key. It is never shown.")
+          : t("Kept on the server, never shown afterwards.")}
         value={key}
         onChange={(e) => setKey(e.target.value)}
       />
       <div className="row wrap">
-        <Button type="submit" kind="primary" busy={save.isPending} disabled={busy}>Enregistrer</Button>
-        {saved !== null && <Button kind="danger" busy={remove.isPending} disabled={busy} onClick={() => remove.mutate()}>Retirer ces réglages</Button>}
+        <Button type="submit" kind="primary" busy={save.isPending} disabled={busy}>{t("Save")}</Button>
+        {saved !== null && <Button kind="danger" busy={remove.isPending} disabled={busy} onClick={() => remove.mutate()}>{t("Remove these settings")}</Button>}
       </div>
     </form>
   )
 }
 
 const TEXTS: Record<Scope, readonly [title: string, text: string]> = {
-  instance: ["Pour toute l'équipe", "Utilisé par les personnes qui n'ont pas mis leur propre clé."],
-  mine: ["Pour vous seulement", "Votre clé passe avant celle de l'équipe."]
+  instance: [t("For the whole team"), t("Used by people who have not added a key of their own.")],
+  mine: [t("Only for you"), t("Your key comes before the one of the team.")]
 }
 
 const Scoped = ({ scope }: { readonly scope: Scope }) => {
@@ -92,7 +93,7 @@ const Scoped = ({ scope }: { readonly scope: Scope }) => {
     <section className="ai-scope" aria-label={title}>
       <div className="row wrap">
         <h2>{title}</h2>
-        {settings.data?.hasKey === true && <Tag>Clé enregistrée</Tag>}
+        {settings.data?.hasKey === true && <Tag>{t("Key saved")}</Tag>}
       </div>
       <p className="muted">{text}</p>
       {settings.data === undefined
@@ -107,10 +108,12 @@ export const AiSettingsPage = () => {
   return (
     <SettingsFrame>
       <PageHead title="Assistant">
-        Il transforme un texte en diagramme et une maquette en code. {instance.ai ? "Il est prêt à servir." : "Il lui faut une clé pour fonctionner."}
+        {instance.ai
+          ? t("It turns a text into a diagram and a wireframe into code. It is ready.")
+          : t("It turns a text into a diagram and a wireframe into code. It needs a key to work.")}
       </PageHead>
       <p className="box">
-        À chaque demande, votre texte ou, pour une maquette, l'image et les textes de votre sélection partent du serveur vers le fournisseur choisi. Rien d'autre ne sort.
+        {t("With each request, your text or, for a wireframe, the image and texts of your selection go from the server to the chosen provider. Nothing else leaves.")}
       </p>
       <div className="columns ai">
         {user.role === "admin" && <Scoped scope="instance" />}

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import type { ShareLink } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
+import { t } from "../i18n.ts"
 import { client } from "../queries.ts"
 import { Ask, Button, copyText, Toggle, useSay } from "../ui.tsx"
 
@@ -12,7 +13,7 @@ export const usePublicLink = (id: string, enabled: boolean) => {
   return { link, open: link !== null && (link.expiresAt === null || link.expiresAt.getTime() > Date.now()), known: query.isSuccess }
 }
 
-export const followAddress = (link: ShareLink) => `${location.origin}/l/${link.token}/suivre`
+export const followAddress = (link: ShareLink) => `${location.origin}/l/${link.token}/follow`
 
 /** Same link as in the share window of the drawing: there is only one. */
 export const PublicAccess = ({ id }: { readonly id: string }) => {
@@ -36,7 +37,7 @@ export const PublicAccess = ({ id }: { readonly id: string }) => {
   return (
     <>
       <Toggle
-        label="Accès par lien sans compte"
+        label={t("Access by link without an account")}
         checked={open}
         disabled={!known || busy}
         onToggle={(on) => {
@@ -50,9 +51,9 @@ export const PublicAccess = ({ id }: { readonly id: string }) => {
           <Button
             kind="ghost"
             icon="copy"
-            aria-label="Copier le lien"
+            aria-label={t("Copy the link")}
             onClick={() => copyText(followAddress(link)).then(
-              () => say(link.hasPassword ? "Lien copié. Pensez à donner aussi le mot de passe." : "Lien copié"),
+              () => say(link.hasPassword ? t("Link copied. Remember to give the password too.") : t("Link copied")),
               say.error
             )}
           />
@@ -60,9 +61,9 @@ export const PublicAccess = ({ id }: { readonly id: string }) => {
       )}
       {closing && (
         <Ask
-          title="Révoquer le lien public ?"
-          text="C'est aussi le lien de partage du dessin. Les personnes sans compte ne pourront plus ouvrir ni la présentation ni le dessin, et un nouveau lien aura une autre adresse."
-          action="Révoquer le lien"
+          title={t("Revoke the public link?")}
+          text={t("It is also the share link of the drawing. People without an account will no longer open the presentation or the drawing, and a new link will have another address.")}
+          action={t("Revoke the link")}
           danger
           onClose={() => setClosing(false)}
           onDone={async () => {

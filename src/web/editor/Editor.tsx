@@ -8,7 +8,7 @@ import { allows, type Element, type User } from "../../shared/Domain.ts"
 import { MAX_SELECTED } from "../../shared/Protocol.ts"
 import { alive, bounds } from "../../shared/elements.ts"
 import { api as server, currentLink, run } from "../api.ts"
-import { plural } from "../format.ts"
+import { EDITOR_LANG, named, plural, quoted, rich, t } from "../i18n.ts"
 import { Icon, type IconName } from "../icons.tsx"
 import { flush, holdDrawing } from "../offline.ts"
 import { client, refresh, threads as threadsQuery } from "../queries.ts"
@@ -27,11 +27,11 @@ import { Session, type Status, useSession } from "./session.ts"
 import { ShapesPanel, storeShapes } from "./ShapesPanel.tsx"
 import { ShareDialog } from "./ShareDialog.tsx"
 
-export type PanelName = "formes" | "commentaires" | "historique" | "assistant"
+export type PanelName = "shapes" | "comments" | "history" | "assistant"
 const PANELS: ReadonlyArray<readonly [PanelName, string, IconName]> = [
-  ["formes", "Formes", "shapes"],
-  ["commentaires", "Commentaires", "chat"],
-  ["historique", "Historique", "clock"],
+  ["shapes", t("Shapes"), "shapes"],
+  ["comments", t("Comments"), "chat"],
+  ["history", t("History"), "clock"],
   ["assistant", "Assistant", "spark"]
 ]
 /** Width under which Excalidraw switches to its own phone layout. */
@@ -74,7 +74,7 @@ const useWidth = () => {
   return [ref, width] as const
 }
 
-/** Says "Enregistré" for a moment when the last edit is on disk, then only shows the tick. */
+/** Says "Saved" for a moment when the last edit is on disk, then only shows the tick. */
 const State = ({ status, pending }: { readonly status: Status; readonly pending: number }) => {
   const [just, setJust] = useState(false)
   const before = useRef(status)
@@ -87,21 +87,21 @@ const State = ({ status, pending }: { readonly status: Status; readonly pending:
     return () => clearTimeout(timer)
   }, [status])
   if (status === "offline") {
-    return <Tag tone="warn">{pending > 0 ? `Hors ligne, ${plural(pending, "élément")} à envoyer` : "Hors ligne"}</Tag>
+    return <Tag tone="warn">{pending > 0 ? plural(pending, "Offline, {n} element to send", "Offline, {n} elements to send") : t("Offline")}</Tag>
   }
-  if (status === "denied") return <Tag tone="warn">Accès retiré</Tag>
+  if (status === "denied") return <Tag tone="warn">{t("Access removed")}</Tag>
   if (status === "saved") {
     return (
-      <span className={`state ${just ? "drawn" : ""}`} {...tip("Enregistré", "Chaque modification est gardée sur le serveur")}>
+      <span className={`state ${just ? "drawn" : ""}`} {...tip(t("Saved"), t("Every change is kept on the server"))}>
         <Icon name="check" size={18} />
-        <span className={just ? "state-text" : "sr"}>Enregistré</span>
+        <span className={just ? "state-text" : "sr"}>{t("Saved")}</span>
       </span>
     )
   }
   return (
-    <span className="state" {...tip(status === "connecting" ? "Connexion au serveur" : "Enregistrement")}>
+    <span className="state" {...tip(status === "connecting" ? t("Connecting to the server") : t("Saving"))}>
       <span className="spin" />
-      <span className="sr">Enregistrement en cours</span>
+      <span className="sr">{t("Saving changes")}</span>
     </span>
   )
 }
@@ -306,7 +306,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
   const open = (name: PanelName | null) => {
     setPanel(name)
     setOver(null)
-    if (name !== "commentaires") {
+    if (name !== "comments") {
       setDraft(null)
       setActive(null)
     }
@@ -314,40 +314,40 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
   const rename = async (name: string) => {
     if (!meta.current.isNew) await run(server.drawings.update({ params: { id: drawing.id }, payload: { title: name } }))
     setTitle(name)
-    say(`Le dessin s'appelle « ${name} »`)
+    say(t("The drawing is now called {title}", { title: quoted(name) }))
     await refresh("drawings", "recent")
   }
   const leave = () => void navigate({ to: "/c/$id", params: { id: drawing.collectionId } })
 
   if (state.status === "denied") {
     return (
-      <Empty title="Ce dessin ne vous est plus ouvert">
-        <p>Il a été supprimé, ou son partage a changé.</p>
-        {mode === "full" && <LinkButton to="/" kind="primary">Voir mes dessins</LinkButton>}
+      <Empty title={t("This drawing is no longer open to you")}>
+        <p>{t("It was deleted, or its sharing has changed.")}</p>
+        {mode === "full" && <LinkButton to="/" kind="primary">{t("See my drawings")}</LinkButton>}
       </Empty>
     )
   }
 
   const available = PANELS.filter(([name]) =>
-    name === "commentaires" ? mode !== "embed" : mode === "full" && (name === "historique" || editable) && !opened.isNew
+    name === "comments" ? mode !== "embed" : mode === "full" && (name === "history" || editable) && !opened.isNew
   )
   const watched = state.live !== null && state.live.presenter.id !== state.you?.id
   const actions = (
     <div className="editor-actions">
       <Faces crowd={crowd} following={following} />
       {mode === "full" && !narrow && panel === null && (
-        <LinkButton to="/d/$id/presenter" params={{ id: drawing.id }} icon="play">Présenter</LinkButton>
+        <LinkButton to="/d/$id/present" params={{ id: drawing.id }} icon="play">{t("Present")}</LinkButton>
       )}
-      {mode === "full" && editable && <Button kind="primary" onClick={() => setSharing(true)}>Partager</Button>}
+      {mode === "full" && editable && <Button kind="primary" onClick={() => setSharing(true)}>{t("Share")}</Button>}
       {mode === "link" && user === null && (
-        <a className="btn primary" href={`/connexion?to=${encodeURIComponent(`/d/${drawing.id}`)}`}>Se connecter</a>
+        <a className="btn primary" href={`/sign-in?to=${encodeURIComponent(`/d/${drawing.id}`)}`}>{t("Sign in")}</a>
       )}
-      {mode === "link" && user !== null && <LinkButton to="/" kind="soft">Mes dessins</LinkButton>}
+      {mode === "link" && user !== null && <LinkButton to="/" kind="soft">{t("My drawings")}</LinkButton>}
       {panel === null && available.length > 0 && (
         <Button
           icon={available.length === 1 ? "chat" : "side"}
-          aria-label={available.length === 1 ? "Commentaires" : "Ouvrir le panneau"}
-          onClick={() => open(available.length === 1 ? "commentaires" : list.data?.some((t) => t.resolvedAt === null) === true || !editable ? "commentaires" : "formes")}
+          aria-label={available.length === 1 ? t("Comments") : t("Open the panel")}
+          onClick={() => open(available.length === 1 ? "comments" : list.data?.some((x) => x.resolvedAt === null) === true || !editable ? "comments" : "shapes")}
         />
       )}
     </div>
@@ -357,20 +357,20 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
     <div className={`editor ${panel === null ? "" : "with-panel"}`}>
       {narrow && mode !== "embed" && (
         <header className="editor-head">
-          {mode === "full" ? <Button kind="ghost" icon="back" aria-label="Retour aux dessins" onClick={leave} /> : null}
+          {mode === "full" ? <Button kind="ghost" icon="back" aria-label={t("Back to drawings")} onClick={leave} /> : null}
           <h1 className="clip">{title}</h1>
           <State status={state.status} pending={state.pending} />
           <span className="push" />
           <Faces crowd={crowd} following={following} max={width < 480 ? 1 : 3} />
-          {available.some(([n]) => n === "commentaires") && <Button icon="chat" aria-label="Commentaires" onClick={() => open("commentaires")} />}
-          {mode === "full" && editable && <Button kind="primary" icon="share" aria-label="Partager" onClick={() => setSharing(true)} />}
-          {mode === "full" && <Button icon="side" aria-label="Ouvrir le panneau" onClick={() => open(editable ? "formes" : "historique")} />}
+          {available.some(([n]) => n === "comments") && <Button icon="chat" aria-label={t("Comments")} onClick={() => open("comments")} />}
+          {mode === "full" && editable && <Button kind="primary" icon="share" aria-label={t("Share")} onClick={() => setSharing(true)} />}
+          {mode === "full" && <Button icon="side" aria-label={t("Open the panel")} onClick={() => open(editable ? "shapes" : "history")} />}
         </header>
       )}
-      <main ref={ref} className="canvas" aria-label={`Dessin ${title}`}>
+      <main ref={ref} className="canvas" aria-label={t("Drawing {title}", { title })}>
         <Excalidraw
           onExcalidrawAPI={onApi}
-          langCode="fr-FR"
+          langCode={EDITOR_LANG}
           name={title}
           theme={theme}
           onThemeChange={(next) => setTheme(next === "dark" ? "dark" : "light")}
@@ -389,7 +389,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           onLibraryChange={(items) => {
             if (items.length === 0 || mode !== "full") return
             void storeShapes(items).then(
-              () => say("Forme gardée dans vos bibliothèques", { label: "Voir", run: () => open("formes") }),
+              () => say(t("Shape kept in your libraries"), { label: t("See it"), run: () => open("shapes") }),
               say.error
             )
             void api?.updateLibrary({ libraryItems: [] })
@@ -398,11 +398,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           UIOptions={{ canvasActions: { toggleTheme: true, clearCanvas: editable, loadScene: editable } }}
         >
           <MainMenu>
-            {mode === "full" && <MainMenu.Item icon={<Icon name="back" />} onSelect={leave}>Retour aux dessins</MainMenu.Item>}
-            {mode === "full" && editable && <MainMenu.Item icon={<Icon name="text" />} onSelect={() => setRenaming(true)}>Renommer</MainMenu.Item>}
+            {mode === "full" && <MainMenu.Item icon={<Icon name="back" />} onSelect={leave}>{t("Back to drawings")}</MainMenu.Item>}
+            {mode === "full" && editable && <MainMenu.Item icon={<Icon name="text" />} onSelect={() => setRenaming(true)}>{t("Rename")}</MainMenu.Item>}
             {mode === "full" && !opened.isNew && (
-              <MainMenu.Item icon={<Icon name="play" />} onSelect={() => void navigate({ to: "/d/$id/presenter", params: { id: drawing.id } })}>
-                Présenter
+              <MainMenu.Item icon={<Icon name="play" />} onSelect={() => void navigate({ to: "/d/$id/present", params: { id: drawing.id } })}>
+                {t("Present")}
               </MainMenu.Item>
             )}
             <MainMenu.Separator />
@@ -421,17 +421,17 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           <div className="editor-title">
             {mode === "full" && panel === null && (
               <span className="where">
-                <Link to="/c/$id" params={{ id: drawing.collectionId }}>{drawing.collectionName}</Link>
+                <Link to="/c/$id" params={{ id: drawing.collectionId }}>{named(drawing.collectionName)}</Link>
                 <span> /</span>
               </span>
             )}
             <h1 className="clip">
               {editable && mode === "full"
-                ? <button type="button" {...tip("Renommer")} onClick={() => setRenaming(true)}>{title}</button>
+                ? <button type="button" {...tip(t("Rename"))} onClick={() => setRenaming(true)}>{title}</button>
                 : title}
             </h1>
             {editable || state.status === "offline" ? <State status={state.status} pending={state.pending} /> : null}
-            {!editable && <Tag>Lecture seule</Tag>}
+            {!editable && <Tag>{t("View only")}</Tag>}
           </div>
         )}
         {api !== null && mode !== "embed" && over === null && (
@@ -441,12 +441,12 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
             active={active}
             draft={draft}
             onPick={(id) => {
-              setPanel("commentaires")
+              setPanel("comments")
               setActive(id)
               setDraft(null)
             }}
             onDraft={(d) => {
-              setPanel("commentaires")
+              setPanel("comments")
               setDraft(d)
             }}
           />
@@ -455,10 +455,10 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         {over === null && <FollowFrame following={following} />}
         {watched && over === null && following.person === null && (
           <div className="floating" role="status">
-            <span><strong>{state.live?.presenter.name}</strong> présente ce dessin</span>
+            <span>{rich("{name} is presenting this drawing", { name: <strong>{state.live?.presenter.name}</strong> })}</span>
             {currentLink() === null
-              ? <LinkButton to="/d/$id/suivre" params={{ id: drawing.id }} kind="primary">Suivre</LinkButton>
-              : <LinkButton to="/l/$token/suivre" params={{ token: currentLink()! }} kind="primary">Suivre</LinkButton>}
+              ? <LinkButton to="/d/$id/follow" params={{ id: drawing.id }} kind="primary">{t("Follow")}</LinkButton>
+              : <LinkButton to="/l/$token/follow" params={{ token: currentLink()! }} kind="primary">{t("Follow")}</LinkButton>}
           </div>
         )}
       </main>
@@ -469,11 +469,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
               <Button key={name} kind="ghost" icon={icon} aria-label={label} aria-pressed={name === panel} className={name === panel ? "on" : ""} onClick={() => open(name)} />
             ))}
             <span className="push" />
-            <Button kind="ghost" icon="close" aria-label="Fermer le panneau" onClick={() => open(null)} />
+            <Button kind="ghost" icon="close" aria-label={t("Close the panel")} onClick={() => open(null)} />
           </div>
           <h2>{PANELS.find(([n]) => n === panel)?.[1]}</h2>
-          {panel === "formes" && <ShapesPanel api={api} />}
-          {panel === "commentaires" && (
+          {panel === "shapes" && <ShapesPanel api={api} />}
+          {panel === "comments" && (
             <CommentsPanel
               drawing={drawing}
               user={user}
@@ -490,14 +490,14 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
               online={connected}
             />
           )}
-          {panel === "historique" && (
-            <HistoryPanel drawing={drawing} editable={editable} session={session} onShow={setOver} onRestored={() => say("Version restaurée")} />
+          {panel === "history" && (
+            <HistoryPanel drawing={drawing} editable={editable} session={session} onShow={setOver} onRestored={() => say(t("Version restored"))} />
           )}
           {panel === "assistant" && <AssistantPanel api={api} onShow={setOver} tab={tool} onTab={setTool} />}
         </aside>
       )}
       {sharing && <ShareDialog drawing={{ ...drawing, title }} user={user} onClose={() => setSharing(false)} />}
-      {renaming && <Ask title="Renommer le dessin" field="Titre" initial={title} action="Renommer" onDone={rename} onClose={() => setRenaming(false)} />}
+      {renaming && <Ask title={t("Rename the drawing")} field={t("Title")} initial={title} action={t("Rename")} onDone={rename} onClose={() => setRenaming(false)} />}
     </div>
   )
 }

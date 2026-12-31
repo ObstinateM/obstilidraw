@@ -25,7 +25,7 @@ describe("slidesOf", () => {
   it("names a frame after its place in the drawing, so that sorting the slides does not rename them", () => {
     const frames = [frame("a", 0, 0), frame("b", 200, 0, { name: "  " }), frame("c", 400, 0, { name: "Prêt" })]
     const titles = slidesOf(deck({ frameId: "c", notes: "" }, { frameId: "b", notes: "" }), frames).map((s) => s.title)
-    expect(titles).toEqual(["Prêt", "Cadre 2", "Cadre 1"])
+    expect(titles).toEqual(["Prêt", "Frame 2", "Frame 1"])
   })
   it("shows a slide once when it was saved twice", () => {
     expect(ids(deck({ frameId: "a", notes: "1" }, { frameId: "a", notes: "2" }), [frame("a", 0, 0)])).toEqual(["a"])
