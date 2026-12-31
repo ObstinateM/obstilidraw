@@ -63,6 +63,8 @@ The interface is in French only for now.
 ### Draw together
 
 - Live cursors and edits, automatic saving.
+- See who is online and on which drawing, from any page. Click a face to follow their pointer.
+- Draw a rough shape by hand and it becomes a clean rectangle, ellipse, diamond, line or arrow. Sticky notes and a paint bucket are there too.
 - Works offline: open recent drawings, make new ones, and everything is sent when the network is back.
 - Works on phones and tablets, in light and dark.
 
@@ -160,6 +162,8 @@ The MCP server is at `/mcp` (Streamable HTTP), with the same keys.
 
 - **Run one replica.** Live rooms are in the memory of the server.
 - **Not end-to-end encrypted.** The server reads the drawings, to search, render and present them. Whoever runs it can read them too.
+- **Everybody signed in sees who is online.** The names of drawings are only shown to people who may open them.
+- **The editor is a preview of the next Excalidraw**, pinned to one version. Drawings that use its new shapes do not open well in the current stable one.
 - **Backups contain everything**, including AI keys saved in the settings, in clear. By default they sit next to the data: copy them to another machine. They are made in memory, so past a few gigabytes of images, back up Postgres and the storage with your own tools.
 - **It sends no e-mail.** Invitations and new passwords are links to copy, and mentions show on the home page.
 - The PNG made by the server (thumbnails, API) can differ slightly from the editor: emoji are left out, and WebP, AVIF and BMP images are replaced by a placeholder.
@@ -182,7 +186,7 @@ Then open <http://localhost:5173>. A test identity provider asks who you want to
 | `pnpm test` | Unit and server tests. They need Postgres: `docker run -d -p 55433:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine`, or `TEST_DATABASE_URL` |
 | `pnpm build && pnpm e2e` | Browser tests on the production build |
 
-The server is in `src/server` ([Effect](https://effect.website), Postgres), the web application in `src/web` (React), and what they share, API contract included, in `src/shared`. `CLAUDE.md` holds the rules of the code.
+The server is in `src/server` ([Effect](https://effect.website), Postgres), the web application in `src/web` (React), and what they share, API contract included, in `src/shared`. `CLAUDE.md` holds the rules of the code, and [docs/design.md](docs/design.md) those of the interface.
 
 ## License
 
