@@ -47,7 +47,7 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
           initialData={{ elements: toExcalidraw(version.elements), appState: { ...version.appState, viewModeEnabled: true }, files: filesRecord(files) }}
         />
       )}
-      <div className="editor-title"><Icon name="clock" size={16} /><h1>Version de {moment(version.createdAt).toLowerCase()}</h1></div>
+      <div className="editor-title"><Icon name="clock" size={16} /><h1>Version : {moment(version.createdAt).toLowerCase()}</h1></div>
       <div className="pins">
         {marks.map((e: Element) => {
           const b = boxOf(e)

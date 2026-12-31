@@ -89,7 +89,7 @@ test("history shows, copies and restores a version", async ({ browser }) => {
   await page.goto(`/d/${id}?panneau=historique`)
   await ready(page)
   await page.getByRole("button", { name: /Validé/ }).click()
-  await expect(page.getByText(/Version de/)).toBeVisible()
+  await expect(page.getByText(/Version : /)).toBeVisible()
   await page.getByRole("button", { name: "Restaurer cette version" }).click()
   await expect(page.getByText("Version restaurée")).toBeVisible()
   await expect.poll(async () => (await elementsOf(page, id)).length).toBe(2)
@@ -161,4 +161,25 @@ test("signed out, a drawing leads to the sign in page and back", async ({ browse
   const go = page.getByRole("link", { name: /SSO/ })
   await signIn(page, "Alice Martin", (await go.getAttribute("href")) ?? "")
   await expect(page).toHaveURL(new RegExp(`/d/${id}`))
+})
+
+test("the side panel holds still at every width", async ({ browser }) => {
+  const page = await as(browser, "Alice Martin")
+  const id = await drawing(page, "Largeurs", [box(0, 0)])
+  for (const width of [1300, 1181, 1180, 1060, 1001, 900, 801, 700, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/d/${id}?panneau=historique`)
+    await expect(page.getByRole("heading", { name: "Historique" })).toBeVisible()
+    await page.waitForTimeout(400)
+    const places = await page.evaluate(async () => {
+      const seen = new Set<string>()
+      for (let i = 0; i < 20; i++) {
+        await new Promise(requestAnimationFrame)
+        const { width, x, y } = document.querySelector(".panel")!.getBoundingClientRect()
+        seen.add(`${x} ${y} ${width}`)
+      }
+      return seen.size
+    })
+    expect(places, `at ${width} pixels`).toBe(1)
+  }
 })

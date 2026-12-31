@@ -1,5 +1,6 @@
 .editor { display: flex; height: 100vh; height: 100dvh; overflow: hidden; background: var(--bg); }
-.canvas { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+/* The header follows the width left by the side panel, not the one of the window. */
+.canvas { container: canvas / inline-size; position: relative; flex: 1; min-width: 0; overflow: hidden; }
 .canvas > .excalidraw, .over > .excalidraw { height: 100%; }
 .stack.tight { gap: 8px; }
 
@@ -9,7 +10,7 @@
 .canvas .excalidraw .layer-ui__wrapper__top-right { gap: 8px; }
 
 .editor-actions { display: flex; align-items: center; gap: 8px; }
-.editor-title { position: absolute; z-index: 4; left: 62px; top: 16px; height: 36px; max-width: calc(50% - 330px); display: flex; align-items: center; gap: 7px; font-size: 15px; pointer-events: none; }
+.editor-title { position: absolute; z-index: 4; left: 62px; top: 16px; height: 36px; max-width: calc(50% - 350px); display: flex; align-items: center; gap: 7px; font-size: 15px; pointer-events: none; }
 .editor-title > * { pointer-events: auto; flex: none; }
 .editor-title h1 { flex: 0 1 auto; font-size: 15px; font-weight: 600; min-width: 48px; }
 .editor-title h1 button { padding: 0; border: 0; background: none; font: inherit; cursor: text; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17,8 +18,12 @@
 .editor-title .where a { color: var(--muted); text-decoration: none; }
 .editor-title .where a:hover { color: var(--ink); text-decoration: underline; }
 .state { display: inline-flex; color: var(--muted); }
-@media (max-width: 1250px) { .editor-title .where { display: none; } }
-@media (max-width: 1100px) { .editor-title { top: 64px; left: 16px; max-width: 50%; } }
+@container canvas (max-width: 1250px) { .editor-title .where { display: none; } }
+@container canvas (max-width: 1100px) {
+  .editor-title { top: 64px; left: 16px; max-width: 50%; }
+  /* The properties of the selected shape start below the title. */
+  .canvas .excalidraw .App-menu__left { margin-top: 34px; }
+}
 
 .editor-live { position: absolute; z-index: 5; left: 50%; bottom: 72px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow); white-space: nowrap; }
 
@@ -105,7 +110,8 @@
 .editor-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .editor-head h1 { font-size: 18px; }
 .editor:has(> .editor-head) { flex-direction: column; }
-@media (max-width: 1000px) {
+/* Beside the canvas, the panel would leave it as narrow as a phone. Excalidraw would then change its layout, move the panel, and start again without end. */
+@media (max-width: 1180px) {
   .panel, .panel.wide { position: fixed; inset: 0 0 0 auto; z-index: 20; width: min(400px, 100vw); box-shadow: var(--shadow-dialog); }
 }
 @media (max-width: 800px) {
