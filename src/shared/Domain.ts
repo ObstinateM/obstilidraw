@@ -54,6 +54,14 @@ export type User = typeof User.Type
 export const Person = Schema.Struct({ id: Schema.String, name: Schema.String, color: Schema.String })
 export type Person = typeof Person.Type
 
+/** Somebody who has the application open right now. */
+export const Presence = Schema.Struct({
+  ...Person.fields,
+  /** What they have open, among the drawings that the caller may open too. */
+  drawings: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String }))
+})
+export type Presence = typeof Presence.Type
+
 export const Collection = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -86,7 +94,8 @@ export const DrawingSummary = Schema.Struct({
   updatedAt: Schema.DateFromString,
   updatedBy: Schema.NullOr(Person),
   people: Schema.Array(Person),
-  live: Schema.Finite,
+  /** Who has it open right now, each person once. */
+  live: Schema.Array(Person),
   /** Open threads that mention the caller. */
   mentions: Schema.Finite,
   deletedAt: Schema.NullOr(Schema.DateFromString),

@@ -354,11 +354,12 @@ export const notePath = (item: Item, shadow: boolean): string => {
     const share = Math.min(1, radius / (distance(from, to) || 1))
     return `${round(from[0] + (to[0] - from[0]) * share)} ${round(from[1] + (to[1] - from[1]) * share)}`
   }
-  return corners.map((corner, i) => {
+  const sides = corners.map((corner, i) => {
     const before = corners[(i + 3) % 4]!
     const after = corners[(i + 1) % 4]!
     return `${i === 0 ? "M" : "L"} ${toward(corner, before)} Q ${round(corner[0])} ${round(corner[1])} ${toward(corner, after)}`
-  }).join(" ") + " Z"
+  })
+  return `${sides.join(" ")} Z`
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

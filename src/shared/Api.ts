@@ -178,6 +178,7 @@ const sharing = HttpApiGroup.make("sharing").add(
 
 const people = HttpApiGroup.make("people").add(
   HttpApiEndpoint.get("list", "/people", { success: Schema.Array(D.Person), error: Failures }),
+  HttpApiEndpoint.get("presence", "/presence", { success: Schema.Array(D.Presence), error: Failures }),
   HttpApiEndpoint.get("users", "/users", {
     success: Schema.Array(Schema.Struct({ ...D.User.fields, collections: Schema.Array(Schema.String) })),
     error: Failures

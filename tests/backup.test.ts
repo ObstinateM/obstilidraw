@@ -213,8 +213,8 @@ layer(App, { timeout: 60_000 })("Backup schedule", (it) => {
           yield* Effect.promise(() => new Promise((done) => setTimeout(done, 10)))
         }
         // On a busy machine the check that finds it due may still be on its way: it looks every five minutes.
-        for (let i = 0; i < 100 && (yield* backups.list).length < expected; i++) {
-          yield* TestClock.adjust("1 minute")
+        for (let i = 0; i < 400 && (yield* backups.list).length < expected; i++) {
+          yield* TestClock.adjust("10 seconds")
           yield* Effect.promise(() => new Promise((done) => setTimeout(done, 50)))
         }
         assert.lengthOf(yield* backups.list, expected)

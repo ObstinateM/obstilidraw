@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, Invalid, NotFound } from "../../shared/Api.ts"
 import type { Person, User } from "../../shared/Domain.ts"
+import { Access } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireAdmin, requireUser } from "../Identity.ts"
 import { Invites } from "../Invites.ts"
@@ -13,11 +14,33 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
   const sql = yield* PgClient.PgClient
   const invites = yield* Invites
   const rooms = yield* Rooms
+  const access = yield* Access
   const passwords = yield* Passwords
   return handlers.handleAll({
     list: Effect.fn(function*() {
       yield* requireUser()
       return yield* sql<Person>`SELECT id, name, color FROM users WHERE NOT disabled ORDER BY lower(name)`
+    }, Effect.catchTag("SqlError", Effect.die)),
+    presence: Effect.fn(function*() {
+      yield* requireUser()
+      const online = yield* rooms.online
+      const readable = yield* Effect.filter(
+        Array.from(online.keys()),
+        (id) => access.drawing(id, "read").pipe(Effect.isSuccess),
+        { concurrency: 4 }
+      )
+      const open = readable.length === 0
+        ? []
+        : yield* sql<{ id: string; title: string }>`SELECT id, title FROM drawings WHERE id IN ${sql.in(readable)} ORDER BY lower(title)`
+      const inside = Array.from(online.values()).flat().flatMap((p) => p.userId === null ? [] : [p.userId])
+      // The pages ask for news every few seconds, and an open drawing keeps its connection.
+      const people = yield* sql<Person>`SELECT id, name, color FROM users WHERE NOT disabled
+        AND (last_seen_at > now() - interval '2 minutes' ${inside.length === 0 ? sql`` : sql`OR id IN ${sql.in(inside)}`})
+        ORDER BY lower(name)`
+      return people.map((person) => ({
+        ...person,
+        drawings: open.filter((d) => online.get(d.id)?.some((p) => p.userId === person.id) === true)
+      }))
     }, Effect.catchTag("SqlError", Effect.die)),
     users: Effect.fn(function*() {
       yield* requireAdmin
@@ -61,4 +84,4 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
       return { from: row.from ?? "Un admin", email: row.email, target: row.target, drawings: row.drawings, role: row.role, expiresAt: row.expiresAt }
     })
   })
-})).pipe(Layer.provide([DbLayer, Invites.layer, Passwords.layer, Rooms.layer]))
+})).pipe(Layer.provide([Access.layer, DbLayer, Invites.layer, Passwords.layer, Rooms.layer]))

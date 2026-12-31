@@ -6,6 +6,7 @@ import type {
 } from "../shared/Domain.ts"
 import { allows, emptyDeck } from "../shared/Domain.ts"
 import { difference, fileIds, fold, indexAfter, inOrder, searchText, textOf } from "../shared/elements.ts"
+import type { Peer } from "../shared/Protocol.ts"
 import { Access } from "./Access.ts"
 import { DbLayer } from "./Db.ts"
 import { requireUser } from "./Identity.ts"
@@ -23,6 +24,10 @@ export interface FileContent {
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/avif", "image/x-icon"]
 export const MAX_FILE = 20 * 1024 * 1024
 const MAX_FILES = 300_000_000
+
+/** The people behind the connections of a room: somebody with two tabs counts once. */
+export const faces = (peers: ReadonlyArray<Peer>): ReadonlyArray<Person> =>
+  Array.from(new Map(peers.map((p) => [p.userId ?? p.id, { id: p.userId ?? p.id, name: p.name, color: p.color }])).values())
 
 /**
  * Drawings, their history, their images and the search over them.
@@ -124,7 +129,7 @@ export class Drawings extends Context.Service<Drawings, {
           updatedAt: r.updatedAt,
           updatedBy: r.updatedBy,
           people: r.people,
-          live: new Set((online.get(r.id) ?? []).map((p) => p.userId ?? p.id)).size,
+          live: faces(online.get(r.id) ?? []),
           mentions: r.mentions,
           deletedAt: r.deletedAt,
           deletedBy: r.deletedBy

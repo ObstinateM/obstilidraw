@@ -359,6 +359,28 @@ describe("drawing together", () => {
     await b.next("Peers", (m) => m.peers.length === 1)
     b.socket.close()
   })
+  it("says who is there, and on which drawing only to those who may open it", async () => {
+    const id = await make(alice, "Présence")
+    const seen = async (by: typeof alice) =>
+      ((await ok(by.call("GET", "/presence"))).body as Array<{ name: string; drawings: Array<{ id: string }> }>).find((p) => p.name.startsWith("Alice"))
+    const before = alice.live(id)
+    await before.join()
+    assert.deepStrictEqual((await seen(alice))?.drawings.map((d) => d.id), [id])
+    assert.deepStrictEqual((await seen(bob))?.drawings, [], "a draft of Alice stays her own business")
+    await ok(alice.call("POST", `/drawings/${id}/members`, { email: "bob@example.com", access: "read" }))
+    // Changing the rights asks every connection to come back.
+    await before.end()
+    const tab = alice.live(id)
+    await tab.join()
+    const twice = alice.live(id)
+    await twice.join()
+    assert.deepStrictEqual((await seen(bob))?.drawings.map((d) => d.id), [id])
+    const listed = (await bob.call("GET", "/drawings")).body.find((d: { id: string }) => d.id === id)
+    assert.lengthOf(listed.live, 1, "two tabs are one person")
+    assert.strictEqual((await server.browser().call("GET", "/presence")).status, 401)
+    tab.socket.close()
+    twice.socket.close()
+  })
   it("ignores edits of people who may only look, and closes when access is taken away", async () => {
     const id = await make(alice, "Fermé", { elements: [shape("a")] })
     await ok(alice.call("POST", `/drawings/${id}/members`, { email: "bob@example.com", access: "read" }))
