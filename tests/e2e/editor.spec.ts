@@ -107,7 +107,7 @@ test("history shows, copies and restores a version", async ({ browser }) => {
   await page.goto(`/d/${id}?panel=history`)
   await ready(page)
   await page.getByRole("button", { name: /Validé/ }).click()
-  await expect(page.getByText(/Version : /)).toBeVisible()
+  await expect(page.getByText(/Version\s: /)).toBeVisible()
   await page.getByRole("button", { name: "Restaurer cette version" }).click()
   await expect(page.getByText("Version restaurée")).toBeVisible()
   await expect.poll(async () => (await elementsOf(page, id)).length).toBe(2)

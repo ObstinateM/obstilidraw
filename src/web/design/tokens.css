@@ -9,7 +9,7 @@
   --selected: #e0dfff; --on-selected: #030064;
   --low: #ececf4; --low-hover: #e2e2ee; --hi: #f1f0ff; --mid: #f2f2f7;
   --danger: #c92a2a; --danger-soft: #ffe3e3; --warn: #fceeca; --on-warn: #4a3600;
-  --good: #2b8a3e; --live: #2f9e44;
+  --off: #85859a; --good: #2b8a3e; --live: #2f9e44;
   --found: #ffe066; --on-found: #16181d;
   --shade: rgba(18, 18, 18, .28);
   /* The same in both themes: they sit on colours that do not change. */
@@ -52,7 +52,7 @@
   --selected: #403e6a; --on-selected: #e0dfff;
   --low: #2e2d39; --low-hover: #3a3947; --hi: #26253a; --mid: #1b1b20;
   --danger: #ffa8a5; --danger-soft: #4b1f1f; --warn: #4a3b12; --on-warn: #fceeca;
-  --good: #8ce99a; --live: #51cf66;
+  --off: #6f6e80; --good: #8ce99a; --live: #51cf66;
   --shade: rgba(0, 0, 0, .5);
   --toast: #3a3947;
   --shadow: 0 0 .93px rgba(0, 0, 0, .5), 0 0 3.13px rgba(0, 0, 0, .3), 0 7px 14px rgba(0, 0, 0, .25);

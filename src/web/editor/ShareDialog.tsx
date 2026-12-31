@@ -65,7 +65,9 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
       <ul className="list">
         {direct.map((m) => (
           <li key={m.user.id}>
-            <PersonLine person={m.user.id === user?.id ? { ...m.user, name: t("{name} (you)", { name: m.user.name }) } : m.user} under={m.email} />
+            {m.user.id === user?.id
+              ? <PersonLine person={{ ...m.user, name: t("{name} (you)", { name: m.user.name }) }} />
+              : <PersonLine person={m.user} under={m.email} />}
             {right(m)}
           </li>
         ))}
@@ -74,8 +76,8 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
         <p className="muted small">
           {plural(
             inherited,
-            "{n} other person of its workspace also has access.",
-            "{n} other people of its workspace also have access."
+            "{n} other person of the workspace also has access.",
+            "{n} other people of the workspace also have access."
           )}
         </p>
       )}
@@ -185,16 +187,17 @@ const PublicLink = ({ id }: { readonly id: string }) => {
           onToggle={(on) => void save({ guestComments: on })}
         />
       </div>
-      <label className="stack tight small">
-        <strong>{t("Embed in a page")}</strong>
+      <details className="share-embed">
+        <summary><Icon name="next" />{t("Embed in a page")}</summary>
         <textarea
           className="input mono"
+          aria-label={t("Embed in a page")}
           readOnly
-          rows={5}
+          rows={4}
           value={`<iframe src="${location.origin}/e/${current.token}" width="800" height="500" style="border:0"></iframe>`}
           onFocus={(e) => e.target.select()}
         />
-      </label>
+      </details>
       <div className="row wrap">
         <a className="btn soft" href={address} target="_blank" rel="noreferrer"><Icon name="eye" /><span>{t("See it as a visitor")}</span></a>
         <Button

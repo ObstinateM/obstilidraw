@@ -49,9 +49,10 @@
 .speaker-slide { flex: 2.2 1 560px; min-width: 0; }
 .speaker-slide > .slide { max-width: max(320px, (100dvh - 180px) * 16 / 9); margin: 0 auto; border-radius: var(--radius); }
 .speaker-nav { display: flex; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
+.speaker-nav .btn:last-child { flex-direction: row-reverse; }
 .speaker-nav strong { font-size: var(--text-4); font-weight: 600; font-variant-numeric: tabular-nums; }
 .speaker-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--s6); }
-.speaker-next { max-width: 300px; border-radius: var(--radius); overflow: hidden; }
+.speaker-next { width: 100%; border-radius: var(--radius); overflow: hidden; }
 .speaker-notes { font-size: var(--text-6); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .speaker-people { display: flex; align-items: center; gap: var(--s3); }
 .speaker-hand { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); color: var(--danger); font-weight: 600; }

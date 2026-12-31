@@ -83,7 +83,7 @@ textarea.input { padding: var(--s2) var(--s3); resize: vertical; line-height: 1.
 
 /* A checkbox that looks like what it does: on or off, at once */
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: var(--control-l); cursor: pointer; }
-.toggle input { appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--muted); cursor: pointer; transition: background-color var(--normal); }
+.toggle input { appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--off); cursor: pointer; transition: background-color var(--normal); }
 .toggle input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform var(--normal) var(--ease), width var(--fast); }
 .toggle input:checked { background: var(--primary); }
 .toggle input:checked::before { transform: translateX(16px); }

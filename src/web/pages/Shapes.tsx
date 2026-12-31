@@ -142,7 +142,7 @@ const Series = ({ library }: { readonly library: Library }) => {
     <section className="series" aria-label={library.name}>
       <header>
         <h2>{library.name}</h2>
-        {library.workspace !== null ? <Tag>{workspaceName(library.workspace, user.id)}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
+        {library.workspace !== null && <Tag>{workspaceName(library.workspace, user.id)}</Tag>}
         {!library.mine && <span className="muted small">{t("by {name}", { name: library.owner })}</span>}
         <span className="row push">
           {manages && <Button icon="share" onClick={() => setDialog("rights")}>{t("Share")}</Button>}

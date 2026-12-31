@@ -5,7 +5,7 @@ import { api, run } from "../api.ts"
 import { ago, capital } from "../format.ts"
 import { t } from "../i18n.ts"
 import { presence, useMe } from "../queries.ts"
-import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, useSay } from "../ui.tsx"
+import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, tip, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { Pending } from "./Invitations.tsx"
 import { CopyField, PageHead, Problem, ROLES, SelectField, Table } from "./parts.tsx"
@@ -106,13 +106,13 @@ const People = ({ children }: { readonly children: ReactNode }) => {
               <span className="muted small">{u.email}</span>
             </span>
           </span>,
-          <Select
+          u.id === me.id ? <span key="role" {...tip(t("Only another admin can change your role"))}>{ROLES[u.role]}</span> : <Select
             key="role"
             label={t("Role of {name}", { name: u.name })}
             value={u.role}
             options={ROLE_OPTIONS}
-            disabled={u.id === me.id || change.isPending}
-            title={u.id === me.id ? t("Only another admin can change your role") : undefined}
+            className="select quiet"
+            disabled={change.isPending}
             onPick={(role) => change.mutate({ id: u.id, name: u.name, role: asRole(role) })}
           />,
           u.drawings,
@@ -146,7 +146,7 @@ export const AccountsPage = () => {
   if (user.role !== "admin") return <Empty title={t("This page is for admins only")} />
   return (
     <main className="main narrow">
-      <PageHead title={t("Accounts")} echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>{t("Invite")}</Button>}>
+      <PageHead title={t("Accounts")} echo actions={<Button kind="primary" icon="people" onClick={() => setInviting(true)}>{t("Invite")}</Button>}>
         {t("Everybody has a workspace of their own, and invites whoever they want to it.")}
       </PageHead>
       <People>

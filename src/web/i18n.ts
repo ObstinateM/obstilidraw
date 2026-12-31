@@ -44,7 +44,9 @@ const shorten = (text: string, values: Readonly<Record<string, string | number>>
   text.replace(/\bde \{(\w+)\}/g, (all, name: string) => (/^[aeiouy]/i.test(String(values[name] ?? "").normalize("NFD")) ? `d'{${name}}` : all))
 const fill = (text: string, values: Readonly<Record<string, string | number>>) =>
   shorten(text, values).replace(PLACE, (_, name: string) => String(values[name] ?? ""))
-const say = (key: Key) => (lang === "fr" ? FRENCH[key] : key)
+/** French puts a space before these signs, and that space never ends a line. */
+const glue = (text: string) => text.replace(/\u00ab /g, "\u00ab\u00a0").replace(/ (?=[\u00bb:;?!])/g, "\u00a0")
+const say = (key: Key) => (lang === "fr" ? glue(FRENCH[key]) : key)
 
 /** `t("Move {title}", { title })` */
 export const t = <K extends Key>(key: K, ...[values]: Values<K, string | number>): string => fill(say(key), values ?? {})
@@ -72,10 +74,10 @@ export const named = (name: string): string => (lang === "fr" ? (NAMES as Readon
 export const heard = (text: string): string => {
   if (lang === "en") return text
   const whole = (SERVER as Readonly<Record<string, string>>)[text]
-  if (whole !== undefined) return whole
+  if (whole !== undefined) return glue(whole)
   for (const { french, names, pattern } of PATTERNS) {
     const found = pattern.exec(text)
-    if (found !== null) return fill(french, Object.fromEntries(names.map((name, i): [string, string] => [name, heard(found[i + 1]!)])))
+    if (found !== null) return fill(glue(french), Object.fromEntries(names.map((name, i): [string, string] => [name, heard(found[i + 1]!)])))
   }
   return text
 }

@@ -108,6 +108,7 @@ tbody tr:hover { background: var(--mid); }
 
 /* Shapes */
 .series { padding: var(--s6) 0; border-top: 1px solid var(--line); }
+.series:first-of-type { padding-top: 0; border-top: 0; }
 .series > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-bottom: var(--s3); }
 .shape-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--s4); }
 .shape-grid button { text-align: center; min-width: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: var(--text-2); font-weight: 600; cursor: pointer; }
@@ -117,6 +118,7 @@ tbody tr:hover { background: var(--mid); }
 .shape-look > .preview { height: 260px; }
 
 /* Accounts */
+.table-box .select.quiet { margin-left: calc(var(--s3) * -1 - 1px); color: var(--ink); font-size: inherit; font-weight: 400; text-align-last: left; }
 .who .grow { font-weight: 600; }
 .who .small { display: block; font-weight: 400; overflow-wrap: anywhere; }
 .accounts-foot { margin-top: var(--s7); }
@@ -132,9 +134,9 @@ tbody tr:hover { background: var(--mid); }
 .line .muted { max-width: 62ch; }
 .backup { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
 .backup p { margin-top: var(--s2); }
-.backup .on-box { background: var(--bg); }
+.backup .btn.on-box { background: var(--bg); }
 .docs { margin-top: var(--s7); gap: var(--s6); }
-.docs section { flex: 1 1 340px; min-width: 0; }
+.docs section { flex: 1 1 100%; min-width: 0; }
 .docs pre + p { margin-top: var(--s2); }
 .key-prefix { display: block; font-weight: 400; }
 .dialog pre { padding: var(--s3) var(--s4); }
@@ -148,8 +150,12 @@ tbody tr:hover { background: var(--mid); }
 .sign-brand { display: flex; align-items: center; gap: var(--s3); font: 400 var(--text-9)/1 var(--hand); }
 .sign-in h1 { max-width: 24em; font: 400 var(--text-6)/1.5 var(--hand); color: var(--muted); }
 .sign-in > p { max-width: 52ch; }
+.sign-in :is(h1, p), .empty :is(h2, p) { text-wrap: balance; }
 .sign-link { display: flex; align-items: center; gap: var(--s3); width: 100%; max-width: 400px; min-height: var(--control-l); padding: 0 var(--s4); border-radius: var(--radius); background: var(--selected); color: var(--on-selected); font-size: var(--text-4); font-weight: 600; text-decoration: none; transition: box-shadow var(--fast); }
 .sign-link:hover { color: var(--on-selected); box-shadow: inset 0 0 0 2px var(--primary); }
+/* The only way in is the thing to press. */
+.sign-in:not(:has(.sign-form)) .sign-link { justify-content: center; background: var(--primary); color: var(--on-primary); }
+.sign-in:not(:has(.sign-form)) .sign-link:hover { background: var(--primary-hover); box-shadow: none; }
 .sign-form { display: flex; flex-direction: column; gap: var(--s4); width: 100%; max-width: 400px; text-align: left; }
 .sign-form input { height: var(--control-l); font-size: var(--text-4); }
 .sign-form input[readonly] { color: var(--muted); }
@@ -178,7 +184,7 @@ tbody tr:hover { background: var(--mid); }
   .collection-head { flex-wrap: nowrap; margin-bottom: var(--s3); }
   .collection-head h1 { font-size: var(--text-6); }
   .collection-title { gap: var(--s2); }
-  .collection-title .menu-anchor { margin: 0 calc(var(--s2) * -1) 0 auto; }
+  .collection-title .menu-anchor { margin-left: auto; }
   .collection-title .btn { min-height: var(--control-l); }
   .page form[role="search"] { margin-bottom: var(--s4); }
   .page > .main { display: flex; flex-direction: column; }

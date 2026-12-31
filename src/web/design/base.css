@@ -11,6 +11,8 @@
 html { height: 100%; -webkit-text-size-adjust: 100%; }
 /* A page that becomes longer than the window must not push everything to the left. */
 html:has(.app) { scrollbar-gutter: stable; }
+/* The browser draws its own controls: they take our colour. */
+:root { accent-color: var(--primary); }
 body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 400 var(--text-3)/1.5 var(--font); }
 #root { min-height: 100vh; min-height: 100dvh; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -23,7 +25,7 @@ p { margin: 0; }
 a { color: var(--primary); transition: color var(--fast); }
 a:hover { color: var(--primary-hover); }
 code { font: var(--text-1) var(--mono); overflow-wrap: anywhere; }
-pre { margin: 0; overflow-x: auto; padding: var(--s4) var(--s5); border-radius: var(--radius); background: var(--mid); font: var(--text-2)/1.65 var(--mono); }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--s4) var(--s5); border-radius: var(--radius); background: var(--mid); font: var(--text-2)/1.65 var(--mono); }
 mark { background: var(--found); color: var(--on-found); }
 ::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }

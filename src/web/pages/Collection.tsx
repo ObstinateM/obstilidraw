@@ -3,6 +3,7 @@ import { getRouteApi, Link, Navigate, useNavigate } from "@tanstack/react-router
 import { type DragEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { allows, type Collection, type DrawingSummary } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
+import { capital } from "../format.ts"
 import { LOCALE, named, plural, quoted, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import type { LocalDrawing } from "../offline.ts"
@@ -124,7 +125,7 @@ const OtherCollections = ({ all, me }: { readonly all: ReadonlyArray<Collection>
       <Link key={c.id} to="/c/$id" params={{ id: c.id }}>
         <Icon name="next" />
         <span className="grow clip">{placeOf(c, me)}</span>
-        <span className="muted">{c.drawings}</span>
+        {c.drawings > 0 && <span className="muted">{c.drawings}</span>}
       </Link>
     ))}
   </nav>
@@ -149,6 +150,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
   const shown = all?.filter((d) => d.collectionId === collection.id).sort(ORDER[sort])
   const elsewhere = small ? [] : (lately.data ?? []).filter((d) => d.collectionId !== collection.id).slice(0, 4)
   const close = () => setDialog(null)
+  const count = shown?.length ?? collection.drawings
 
   const people = { label: allows(collection.access, "manage") ? t("Invite") : t("People"), icon: "people", onPick: () => setDialog("people") } as const
   const items: ReadonlyArray<MenuItem> = [
@@ -189,7 +191,6 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
             ? t("Start a drawing, or drop your .excalidraw files on this page.")
             : t("Drawings added to this collection will show up here.")}
         </p>
-        {edits && !small && newDrawing}
       </Empty>
     )
   }
@@ -203,11 +204,11 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
             <h1 className="clip">{named(collection.name)}</h1>
             {items.length > 0 && <Menu label={t("Actions on the collection {name}", { name: named(collection.name) })} items={items} />}
           </div>
-          {!small && <p>{plural(shown?.length ?? collection.drawings, "{n} drawing", "{n} drawings")}, {audience(collection, user.id)}</p>}
+          {!small && <p>{count > 0 ? `${plural(count, "{n} drawing", "{n} drawings")}, ${audience(collection, user.id)}` : capital(audience(collection, user.id))}</p>}
         </div>
         {!small && (
           <>
-            <Select label={t("Sort")} value={sort} options={SORTS} onPick={setSort} />
+            {count > 1 && <Select label={t("Sort")} value={sort} options={SORTS} onPick={setSort} />}
             <Button icon={people.icon} onClick={people.onPick}>{people.label}</Button>
             {edits && <Button icon="dl" busy={importing.busy} onClick={importing.pick}>{t("Import")}</Button>}
             {edits && newDrawing}

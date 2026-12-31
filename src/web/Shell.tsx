@@ -44,7 +44,7 @@ const CollectionLink = ({ collection }: { readonly collection: Collection }) => 
     >
       <Icon name={collection.personal ? "pen" : "frame"} />
       <span className="grow clip">{named(collection.name)}</span>
-      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{over ? t("Move here") : collection.drawings}</span>
+      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{over ? t("Move here") : collection.drawings || ""}</span>
     </Link>
   )
 }

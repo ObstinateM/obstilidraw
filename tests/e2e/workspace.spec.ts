@@ -229,7 +229,7 @@ test("a shared workspace is made, filled by two people, then deleted", async ({ 
   await people.getByLabel("Droits de Bob Durand").selectOption("manage")
   await people.getByRole("button", { name: "Fermer" }).last().click()
   await expect(alice.getByRole("heading", { name: "Général", level: 1 })).toBeVisible()
-  await expect(alice.getByText("0 dessin, Potager commun, 2 personnes")).toBeVisible()
+  await expect(alice.getByText("Potager commun, 2 personnes")).toBeVisible()
 
   await bob.reload()
   const nav = bob.getByRole("navigation", { name: "Potager commun" })
