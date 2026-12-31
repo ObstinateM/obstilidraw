@@ -81,3 +81,16 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
     }
   })
 }
+
+test("on a phone, nothing of the canvas shows over an open panel", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Panneau", [box(0, 0)])
+  await alice.setViewportSize({ width: 390, height: 780 })
+  await alice.goto(`/d/${id}?panel=comments`)
+  await expect(alice.getByRole("heading", { name: "Commentaires" })).toBeVisible()
+  await expect(alice.locator(".main-menu-trigger")).toBeAttached()
+  // Down the left edge, where the menu and the tools of the canvas are.
+  const covered = await alice.evaluate(() =>
+    Array.from({ length: 38 }, (_, i) => document.elementFromPoint(34, 20 + i * 20)).every((e) => e?.closest(".panel") !== null))
+  expect(covered).toBe(true)
+})

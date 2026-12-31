@@ -1,6 +1,6 @@
 .editor { display: flex; height: 100vh; height: 100dvh; overflow: hidden; background: var(--bg); }
-/* The header follows the width left by the side panel, not the one of the window. */
-.canvas { container: canvas / inline-size; position: relative; flex: 1; min-width: 0; overflow: hidden; }
+/* The header follows the width left by the side panel, not the one of the window. What floats over the canvas stays under the panel. */
+.canvas { container: canvas / inline-size; position: relative; isolation: isolate; flex: 1; min-width: 0; overflow: hidden; }
 .canvas > .excalidraw, .over > .excalidraw { height: 100%; }
 
 /* Excalidraw parts that this application shows in its own way */
@@ -95,6 +95,10 @@
 .share-link h3 { font-size: var(--text-4); }
 .dialog .share form { flex-direction: row; padding: 0; }
 .dialog .share .share-people .select { flex: none; }
+.share-embed summary { min-height: var(--control); display: flex; align-items: center; gap: var(--s2); font-size: var(--text-2); font-weight: 600; cursor: pointer; }
+.share-embed summary::-webkit-details-marker { display: none; }
+.share-embed summary .icon { transition: transform var(--normal) var(--ease); }
+.share-embed[open] summary .icon { transform: rotate(90deg); }
 .input.mono { font: var(--text-1)/1.5 var(--mono); resize: none; }
 
 /* Share link pages */
