@@ -29,7 +29,7 @@ Open <http://localhost:3000> and sign in with `admin@example.com` and `password`
 
 ## Install it
 
-The image is `ghcr.io/obstinatem/obstilidraw`, for amd64 and arm64. It listens on port 3000, needs a Postgres database (15 or later) and an OpenID Connect provider (authentik, Keycloak, Authelia, Dex, Google...), and writes in `/data` unless S3 is configured. Tables are created and updated at startup.
+The image is `ghcr.io/obstinatem/obstilidraw/app`, for amd64 and arm64. It listens on port 3000, needs a Postgres database (15 or later) and an OpenID Connect provider (authentik, Keycloak, Authelia, Dex, Google...), and writes in `/data` unless S3 is configured. Tables are created and updated at startup.
 
 In your provider, the redirect address is `<PUBLIC_URL>/auth/callback`. Put a reverse proxy with TLS in front, and let WebSockets through.
 

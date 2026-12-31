@@ -3,7 +3,7 @@
 # Dex with your own identity provider and every password below.
 services:
   obstilidraw:
-    image: ghcr.io/obstinatem/obstilidraw:latest
+    image: ghcr.io/obstinatem/obstilidraw/app:latest
     build: .
     restart: unless-stopped
     ports:
