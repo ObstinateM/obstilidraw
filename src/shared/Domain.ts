@@ -1,9 +1,9 @@
 import { Schema } from "effect"
 
-export const Role = Schema.Literals(["admin", "edit", "read"])
+export const Role = Schema.Literals(["admin", "member"])
 export type Role = typeof Role.Type
 
-/** What somebody may do on one drawing or one collection, weakest first. */
+/** What somebody may do on one drawing or one workspace, weakest first. */
 export const Access = Schema.Literals(["read", "comment", "edit", "manage"])
 export type Access = typeof Access.Type
 
@@ -62,14 +62,21 @@ export const Presence = Schema.Struct({
 })
 export type Presence = typeof Presence.Type
 
+/** What an invitation or a link may give. Managing stays with the owner, or is given by hand. */
+export const LinkAccess = Schema.Literals(["read", "comment", "edit"])
+export type LinkAccess = typeof LinkAccess.Type
+
+/** A folder of a workspace. The rights are those of the workspace. */
 export const Collection = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  /** Everybody on the instance gets this access; null means members only. */
-  teamAccess: Schema.NullOr(Schema.Literals(["read", "edit"])),
+  /** The person whose workspace it is in. */
+  owner: Person,
+  /** The drafts of its owner: where drawings go by default. */
   personal: Schema.Boolean,
   access: Access,
   drawings: Schema.Finite,
+  /** People invited to the workspace, its owner aside. */
   members: Schema.Finite
 })
 export type Collection = typeof Collection.Type
@@ -78,7 +85,7 @@ export const Member = Schema.Struct({
   user: Person,
   email: Schema.String,
   access: Access,
-  /** True when the access comes from the collection and cannot be changed here. */
+  /** On a drawing: the access comes from the workspace. On a workspace: this is its owner. */
   inherited: Schema.Boolean
 })
 export type Member = typeof Member.Type
@@ -88,6 +95,10 @@ export const DrawingSummary = Schema.Struct({
   title: Schema.String,
   collectionId: Schema.String,
   collectionName: Schema.String,
+  /** The person whose workspace it is in. */
+  owner: Person,
+  /** What the caller may do in that workspace. Null when they were only invited to this drawing. */
+  workspace: Schema.NullOr(Access),
   access: Access,
   rev: Schema.Finite,
   createdAt: Schema.DateFromString,
@@ -140,7 +151,6 @@ export const Version = Schema.Struct({
 })
 export type Version = typeof Version.Type
 
-export const LinkAccess = Schema.Literals(["read", "comment", "edit"])
 export const ShareLink = Schema.Struct({
   id: Schema.String,
   token: Schema.String,
@@ -155,7 +165,10 @@ export const Invite = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
   role: Role,
-  target: Schema.NullOr(Schema.String),
+  /** The drawing or, by the id of its owner, the workspace it opens. Both null: only an account. */
+  drawingId: Schema.NullOr(Schema.String),
+  workspaceId: Schema.NullOr(Schema.String),
+  access: LinkAccess,
   expiresAt: Schema.DateFromString,
   /** Only present when the invite was just created or renewed. */
   url: Schema.NullOr(Schema.String)
@@ -191,9 +204,12 @@ export type LibraryItem = typeof LibraryItem.Type
 export const Library = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  /** Open to the people of the workspace of its owner. */
   shared: Schema.Boolean,
   mine: Schema.Boolean,
   owner: Schema.String,
+  /** What the caller may do with its shapes. The library itself stays with its owner. */
+  access: Access,
   items: Schema.Array(LibraryItem)
 })
 export type Library = typeof Library.Type
@@ -205,7 +221,6 @@ export const ApiKey = Schema.Struct({
   write: Schema.Boolean,
   collectionId: Schema.NullOr(Schema.String),
   collectionName: Schema.NullOr(Schema.String),
-  owner: Schema.String,
   lastUsedAt: Schema.NullOr(Schema.DateFromString),
   createdAt: Schema.DateFromString
 })

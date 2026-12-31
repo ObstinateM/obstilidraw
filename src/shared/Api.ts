@@ -111,25 +111,36 @@ const drawings = HttpApiGroup.make("drawings").add(
 const collections = HttpApiGroup.make("collections").add(
   HttpApiEndpoint.get("list", "/collections", { success: Schema.Array(D.Collection), error: Failures }),
   HttpApiEndpoint.post("create", "/collections", {
-    payload: Schema.Struct({ name: D.Name, teamAccess: D.Collection.fields.teamAccess }),
+    /** Without a workspace, it goes to the one of the caller. */
+    payload: Schema.Struct({ name: D.Name, workspaceId: Schema.optional(D.Id) }),
     success: D.Collection,
     error: Failures
   }),
   HttpApiEndpoint.patch("update", "/collections/:id", {
     params: id,
-    payload: Schema.Struct({ name: Schema.optional(D.Name), teamAccess: Schema.optional(D.Collection.fields.teamAccess) }),
+    payload: Schema.Struct({ name: D.Name }),
     success: NoContent,
     error: Failures
   }),
-  HttpApiEndpoint.delete("remove", "/collections/:id", { params: id, success: NoContent, error: Failures }),
-  HttpApiEndpoint.get("members", "/collections/:id/members", { params: id, success: Schema.Array(D.Member), error: Failures }),
-  HttpApiEndpoint.put("setMember", "/collections/:id/members/:user", {
+  HttpApiEndpoint.delete("remove", "/collections/:id", { params: id, success: NoContent, error: Failures })
+).middleware(Identify)
+
+/** A workspace has the id of the person it belongs to. */
+const workspaces = HttpApiGroup.make("workspaces").add(
+  HttpApiEndpoint.get("members", "/workspaces/:id/members", { params: id, success: Schema.Array(D.Member), error: Failures }),
+  HttpApiEndpoint.post("invite", "/workspaces/:id/members", {
+    params: id,
+    payload: Schema.Struct({ email: Schema.String, access: D.LinkAccess }),
+    success: Schema.Struct({ invite: Schema.NullOr(D.Invite) }),
+    error: Failures
+  }),
+  HttpApiEndpoint.put("setMember", "/workspaces/:id/members/:user", {
     params: { ...id, user: D.Id },
-    payload: Schema.Struct({ access: Schema.Literals(["read", "edit", "manage"]) }),
+    payload: Schema.Struct({ access: D.LinkAccess }),
     success: NoContent,
     error: Failures
   }),
-  HttpApiEndpoint.delete("removeMember", "/collections/:id/members/:user", {
+  HttpApiEndpoint.delete("removeMember", "/workspaces/:id/members/:user", {
     params: { ...id, user: D.Id },
     success: NoContent,
     error: Failures
@@ -180,7 +191,7 @@ const people = HttpApiGroup.make("people").add(
   HttpApiEndpoint.get("list", "/people", { success: Schema.Array(D.Person), error: Failures }),
   HttpApiEndpoint.get("presence", "/presence", { success: Schema.Array(D.Presence), error: Failures }),
   HttpApiEndpoint.get("users", "/users", {
-    success: Schema.Array(Schema.Struct({ ...D.User.fields, collections: Schema.Array(Schema.String) })),
+    success: Schema.Array(Schema.Struct({ ...D.User.fields, drawings: Schema.Finite })),
     error: Failures
   }),
   HttpApiEndpoint.patch("updateUser", "/users/:id", {
@@ -196,7 +207,7 @@ const people = HttpApiGroup.make("people").add(
   }),
   HttpApiEndpoint.get("invites", "/invites", { success: Schema.Array(D.Invite), error: Failures }),
   HttpApiEndpoint.post("createInvite", "/invites", {
-    payload: Schema.Struct({ email: Schema.String, role: D.Role, collectionId: Schema.optional(D.Id) }),
+    payload: Schema.Struct({ email: Schema.String, role: D.Role }),
     success: D.Invite,
     error: Failures
   }),
@@ -207,9 +218,11 @@ const people = HttpApiGroup.make("people").add(
     success: Schema.Struct({
       from: Schema.String,
       email: Schema.String,
+      /** What it opens, besides an account. */
+      kind: Schema.Literals(["account", "workspace", "drawing"]),
+      /** Title of the drawing, or name of the person whose workspace it is. */
       target: Schema.NullOr(Schema.String),
-      drawings: Schema.Finite,
-      role: D.Role,
+      access: D.LinkAccess,
       expiresAt: Schema.DateFromString
     }),
     error: Failures
@@ -339,7 +352,7 @@ const instance = HttpApiGroup.make("instance").add(
 ).middleware(Identify)
 
 export class Api extends HttpApi.make("obstilidraw")
-  .add(system, drawings, collections, sharing, people, comments, libraries, keys, ai, instance)
+  .add(system, drawings, collections, workspaces, sharing, people, comments, libraries, keys, ai, instance)
   .prefix("/api/v1")
   .annotateMerge(OpenApi.annotations({
     title: "Obstilidraw",

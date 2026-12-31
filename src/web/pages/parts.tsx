@@ -1,13 +1,16 @@
 import { type ComponentProps, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react"
-import type { Access, Role } from "../../shared/Domain.ts"
+import type { Access, Collection, Role } from "../../shared/Domain.ts"
 import { raw } from "../api.ts"
-import { LANGUAGES, otherLang, setLang, t } from "../i18n.ts"
+import { LANGUAGES, named, otherLang, setLang, t } from "../i18n.ts"
 import { Icon, type IconName } from "../icons.tsx"
 import { type LocalDrawing, localDrawings, onLocalChange } from "../offline.ts"
 import { Button, copyText, Empty, Field, Select, useSay } from "../ui.tsx"
 
-export const ROLES: Record<Role, string> = { admin: t("Admin"), edit: t("Editor"), read: t("Reader") }
-export const RIGHTS: Record<Access, string> = { read: t("Can view"), comment: t("Can view"), edit: t("Can edit"), manage: t("Can manage") }
+export const ROLES: Record<Role, string> = { admin: t("Admin"), member: t("Member") }
+export const RIGHTS: Record<Access, string> = { read: t("Can view"), comment: t("Can comment"), edit: t("Can edit"), manage: t("Can manage") }
+
+/** Everybody has drafts: outside one's own workspace, a collection is named with its owner. */
+export const placeOf = (c: Pick<Collection, "name" | "owner">, me: string): string => (c.owner.id === me ? named(c.name) : `${named(c.name)} (${c.owner.name})`)
 
 const narrow = window.matchMedia("(max-width: 800px)")
 const watchNarrow = (f: () => void) => {

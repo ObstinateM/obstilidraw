@@ -5,7 +5,7 @@ const frame = (id: string, x: number, name: string) => box(x, 0, { id, type: "fr
 
 test("a drawing from the first click to the trash and back", async ({ browser }) => {
   const alice = await as(browser, "Alice Martin")
-  const c = await call(alice, "POST", "/collections", { name: "Aller-retour", teamAccess: null })
+  const c = await call(alice, "POST", "/collections", { name: "Aller-retour" })
   await alice.goto(`/c/${c.id}`)
   await alice.getByRole("button", { name: "Nouveau dessin" }).first().click()
   await alice.waitForURL(/\/d\//)
@@ -24,6 +24,7 @@ test("a drawing from the first click to the trash and back", async ({ browser })
   await expect(alice.getByRole("link", { name: /Vitrine de Noël/ })).toHaveCount(0)
   await alice.goto("/trash")
   await alice.getByRole("row").filter({ hasText: "Vitrine de Noël" }).getByRole("button", { name: "Restaurer" }).click()
+  await expect(alice.getByText("« Vitrine de Noël » est de retour dans Aller-retour")).toBeVisible()
   await alice.goto(`/c/${c.id}`)
   await expect(alice.getByRole("link", { name: /Vitrine de Noël/ })).toBeVisible()
 })
@@ -42,7 +43,7 @@ test("search finds words inside drawings, whatever the accents", async ({ browse
 
 test("files come in and the whole workspace goes out", async ({ browser }) => {
   const alice = await as(browser, "Alice Martin")
-  const c = await call(alice, "POST", "/collections", { name: "Entrées", teamAccess: null })
+  const c = await call(alice, "POST", "/collections", { name: "Entrées" })
   await alice.goto(`/c/${c.id}`)
   const scene = JSON.stringify({ type: "excalidraw", version: 2, source: "test", elements: [box(0, 0)], appState: {}, files: {} })
   const chooser = alice.waitForEvent("filechooser")
@@ -179,4 +180,56 @@ test("lists kept by an older version do not break the page", async ({ browser })
   await alice.reload()
   await expect(alice.getByRole("link", { name: /Ancienne copie/ })).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test("somebody is invited to the whole workspace, then leaves it", async ({ browser }) => {
+  const [chloe, david] = [await as(browser, "Chloé Petit"), await as(browser, "David Roy")]
+  await call(chloe, "POST", "/collections", { name: "Jardin" })
+  await drawing(chloe, "Plan des semis", [box(0, 0)])
+  await expect(david.getByText("Chloé Petit")).toHaveCount(0)
+
+  await chloe.goto("/")
+  await chloe.getByRole("button", { name: "Personnes : Mon espace" }).click()
+  const people = chloe.getByRole("dialog", { name: "Personnes de mon espace" })
+  await people.getByLabel("Inviter par adresse e-mail").fill("david@example.com")
+  await people.getByLabel("Droit de la personne invitée").selectOption("edit")
+  await people.getByRole("button", { name: "Inviter" }).click()
+  await expect(people.getByText("David Roy")).toBeVisible()
+  // Without an account, there is a link to send.
+  await people.getByLabel("Inviter par adresse e-mail").fill("emma@example.com")
+  await people.getByRole("button", { name: "Inviter" }).click()
+  await expect(people.getByLabel("Adresse d'invitation")).toHaveValue(/\/invitation\//)
+  await expect(people.getByRole("region", { name: "Invitations en attente" })).toContainText("emma@example.com")
+
+  await david.reload()
+  const nav = david.getByRole("navigation", { name: "Chloé Petit" })
+  await expect(nav.getByRole("link", { name: /Jardin/ })).toBeVisible()
+  await nav.getByRole("link", { name: /Brouillons/ }).click()
+  await expect(david.getByRole("link", { name: /Plan des semis/ })).toBeVisible()
+  await nav.getByRole("button", { name: "Personnes : Chloé Petit" }).click()
+  await david.getByRole("button", { name: "Quitter l'espace" }).click()
+  await david.getByRole("dialog").getByRole("button", { name: "Quitter" }).click()
+  await expect(nav).toHaveCount(0)
+  await expect(david.getByRole("link", { name: /Plan des semis/ })).toHaveCount(0)
+})
+
+test("a single drawing is shared, and nothing else", async ({ browser }) => {
+  const [chloe, bob] = [await as(browser, "Chloé Petit"), await as(browser, "Bob Durand")]
+  const id = await drawing(chloe, "Serre", [box(0, 0)])
+  await drawing(chloe, "Pas pour Bob", [box(0, 0)])
+  await chloe.goto(`/d/${id}`)
+  await chloe.getByRole("button", { name: "Partager" }).click()
+  const share = chloe.getByRole("dialog")
+  await share.getByLabel("Inviter par adresse e-mail").fill("bob@example.com")
+  await share.getByRole("button", { name: "Inviter" }).click()
+  await expect(share.getByText("Bob Durand")).toBeVisible()
+
+  await bob.goto("/shared")
+  await expect(bob.getByRole("link", { name: /Serre/ })).toBeVisible()
+  await expect(bob.getByRole("link", { name: /Pas pour Bob/ })).toHaveCount(0)
+  await bob.getByRole("button", { name: "Actions sur « Serre »" }).click()
+  await expect(bob.getByRole("menuitem", { name: /corbeille/i })).toHaveCount(0)
+  await bob.getByRole("menuitem", { name: "Quitter ce dessin" }).click()
+  await bob.getByRole("dialog").getByRole("button", { name: "Quitter" }).click()
+  await expect(bob.getByRole("link", { name: /Serre/ })).toHaveCount(0)
 })

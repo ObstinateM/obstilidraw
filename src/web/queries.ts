@@ -25,7 +25,7 @@ export const restoreQueries = async () => {
 }
 
 export const me = queryOptions({ queryKey: ["me"], queryFn: () => run(api.system.me()), staleTime: 60_000 })
-export const collections = queryOptions({ queryKey: ["collections"], queryFn: () => run(api.collections.list()) })
+export const collections = queryOptions({ queryKey: ["collections"], queryFn: () => run(api.collections.list()), refetchInterval: 60_000 })
 export const drawings = queryOptions({
   queryKey: ["drawings"],
   queryFn: () => run(api.drawings.list({ query: {} })),
@@ -36,7 +36,12 @@ export const presence = queryOptions({ queryKey: ["presence"], queryFn: () => ru
 export const recent = queryOptions({ queryKey: ["recent"], queryFn: () => run(api.drawings.list({ query: { recent: "1" } })) })
 export const trash = queryOptions({ queryKey: ["trash"], queryFn: () => run(api.drawings.list({ query: { trash: "1" } })) })
 export const people = queryOptions({ queryKey: ["people"], queryFn: () => run(api.people.list()), staleTime: 60_000 })
+/** Those this person may cancel or renew. */
+export const invites = queryOptions({ queryKey: ["invites"], queryFn: () => run(api.people.invites()) })
 export const libraries = queryOptions({ queryKey: ["libraries"], queryFn: () => run(api.libraries.list()) })
+/** Everybody who can open a drawing without its link. */
+export const audience = (id: string) =>
+  queryOptions({ queryKey: ["drawing-members", id], queryFn: () => run(api.sharing.members({ params: { id } })), staleTime: 60_000 })
 export const threads = (id: string) =>
   queryOptions({ queryKey: ["threads", id], queryFn: () => run(api.comments.list({ params: { id } })) })
 export const versions = (id: string) =>

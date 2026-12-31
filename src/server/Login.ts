@@ -75,8 +75,8 @@ export class Login extends Context.Service<Login, {
       const roleFromGroups = (claims: Readonly<Record<string, unknown>>): Role | null => {
         const raw = claims[oidc.groupsClaim]
         const groups = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? [raw] : []
-        const has = (name: string) => name !== "" && groups.includes(name)
-        return has(oidc.adminGroup) ? "admin" : has(oidc.editorGroup) ? "edit" : has(oidc.readerGroup) ? "read" : null
+        if (oidc.adminGroup !== "" && groups.includes(oidc.adminGroup)) return "admin"
+        return oidc.memberGroups.some((name) => groups.includes(name)) ? "member" : null
       }
 
       const start = Effect.fn("Login.start")(function*(to: string, invite: string | null) {
@@ -158,7 +158,7 @@ export class Login extends Context.Service<Login, {
           }
           // A role given by a group goes away with it, but an instance never loses its last admin.
           const left = mapped === null && known.roleFromGroup && claims[oidc.groupsClaim] !== undefined
-          const wanted: Role = mapped ?? (left ? (oidc.open ? oidc.defaultRole : "read") : known.role)
+          const wanted: Role = mapped ?? (left ? "member" : known.role)
           const role = known.role === "admin" && known.otherAdmins === 0 ? "admin" : wanted
           const other = yield* sql`SELECT 1 FROM users WHERE lower(email) = ${email} AND id <> ${known.id}`
           yield* sql`UPDATE users SET subject = ${claims.sub}, name = ${name}, role = ${role}, role_from_group = ${mapped !== null || role !== wanted || (known.roleFromGroup && !left)},
@@ -170,7 +170,7 @@ export class Login extends Context.Service<Login, {
         const count = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM users`
         const role: Role | null = count[0]?.n === 0
           ? "admin"
-          : mapped ?? (yield* invites.promised(invite, verified ? email : null)) ?? (oidc.open ? oidc.defaultRole : null)
+          : mapped ?? (yield* invites.promised(invite, verified ? email : null)) ?? (oidc.open ? "member" : null)
         if (role === null) return yield* new LoginRefused({ reason: "invitation" })
         const { id } = yield* identity.createUser({ subject: claims.sub, email, name, role })
         if (mapped !== null) yield* sql`UPDATE users SET role_from_group = true WHERE id = ${id}`
@@ -186,10 +186,10 @@ export class Login extends Context.Service<Login, {
         if (Date.now() - pending.at > PENDING_MS) return yield* new LoginRefused({ reason: "expired" })
         const claims = yield* claimsFor(url, pending)
         const userId = yield* sql.withTransaction(admit(claims, pending.invite))
-        const { drawingId } = yield* invites.accept(
+        const { to } = yield* invites.accept(
           userId, pending.invite, isVerified(claims) && typeof claims["email"] === "string" ? claims["email"] : null
         )
-        return { session: yield* identity.openSession(userId), to: drawingId === null ? pending.to : `/d/${drawingId}` }
+        return { session: yield* identity.openSession(userId), to: to ?? pending.to }
       }, Effect.catchTag("SqlError", Effect.die))
 
       return Login.of({ start, finish })

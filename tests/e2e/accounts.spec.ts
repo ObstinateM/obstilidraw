@@ -25,6 +25,7 @@ test("a new instance without any provider, opened over plain HTTP", async ({ bro
     await expect(page.locator("canvas").first()).toBeVisible()
 
     await page.goto("/team")
+    await expect(page).toHaveURL(/\/accounts$/)
     await page.getByRole("button", { name: "Inviter" }).click()
     await page.getByLabel("Adresse e-mail").fill("bob@example.com")
     await page.getByRole("button", { name: "Créer le lien" }).click()

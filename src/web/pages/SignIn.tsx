@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, useRouter } from "@tanstack/react-router"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
-import type { Role } from "../../shared/Domain.ts"
+import type { LinkAccess } from "../../shared/Domain.ts"
 import { api, ApiError, raw, run } from "../api.ts"
 import { date } from "../format.ts"
 import { heard, named, quoted, t } from "../i18n.ts"
@@ -16,7 +16,7 @@ const signInRoute = getRouteApi("/sign-in")
 const invitationRoute = getRouteApi("/invitation/$token")
 
 const REFUSALS: Readonly<Record<string, string>> = {
-  invitation: t("We know who you are, but no invitation is waiting for you here. Ask an admin of this instance for a link."),
+  invitation: t("We know who you are, but no invitation is waiting for you here. Ask somebody who already has an account to invite you."),
   disabled: t("Your account is disabled. An admin of this instance can enable it again."),
   expired: t("Signing in took too long or was interrupted. Start again."),
   provider: t("The sign-in service did not answer as expected. Try again in a moment, and tell an admin if it goes on."),
@@ -149,10 +149,10 @@ export const ResetPage = () => {
   )
 }
 
-const ALLOWED: Record<Role, (n: number) => string> = {
-  read: (n) => t("You will be able to view and comment on its {n} drawings.", { n }),
-  edit: (n) => t("You will be able to edit its {n} drawings.", { n }),
-  admin: (n) => t("You will be able to edit its {n} drawings and manage the instance.", { n })
+const ALLOWED: Record<LinkAccess, string> = {
+  read: t("You will see its drawings, and have a workspace of your own."),
+  comment: t("You will see and comment on its drawings, and have a workspace of your own."),
+  edit: t("You will draw in it, and have a workspace of your own.")
 }
 
 export const InvitationPage = () => {
@@ -177,18 +177,14 @@ export const InvitationPage = () => {
       </Frame>
     )
   }
-  const { drawings, email, expiresAt, role, target } = invite.data
+  const { access, email, expiresAt, kind, target } = invite.data
   const from = named(invite.data.from)
-  // A single drawing and a collection holding one are not told apart by the server.
-  const several = target !== null && drawings > 1
   return (
     <Frame foot={instance && t("Instance {name}, invitation valid until {date}", { name: instance.name, date: date(expiresAt) })}>
       <h1>
-        {target === null
-          ? t("{name} invites you to {place}.", { name: from, place: instance?.name ?? "Obstilidraw" })
-          : several ? t("{name} invites you to the collection {place}.", { name: from, place: named(target) })
-          : t("{name} invites you to {place}.", { name: from, place: quoted(target) })}
-        {several && <><br />{ALLOWED[role](drawings)}</>}
+        {kind === "workspace"
+          ? <>{t("{name} invites you to their workspace.", { name: from })}<br />{ALLOWED[access]}</>
+          : t("{name} invites you to {place}.", { name: from, place: kind === "drawing" ? quoted(target ?? "") : instance?.name ?? "Obstilidraw" })}
       </h1>
       {instance?.passwords === true && (
         <>

@@ -31,7 +31,7 @@ const Config = Layer.effect(AppConfig, Effect.gen(function*() {
     passwords: false,
   oidc: {
       issuer: "http://127.0.0.1:1/", clientId: "obstilidraw", clientSecret: Redacted.make("x"), label: "SSO", scopes: "openid", groupsClaim: "groups",
-      adminGroup: "", editorGroup: "", readerGroup: "", open: false, defaultRole: "edit", trustEmail: false
+      adminGroup: "", memberGroups: [], open: false, trustEmail: false
     }
   })
 })).pipe(Layer.provide(NodeServices.layer), Layer.orDie)
@@ -264,7 +264,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Mcp", (it) => {
 
   it.effect("opens to keys only", () =>
     Effect.gen(function*() {
-      const a = yield* connect("edit", true)
+      const a = yield* connect("member", true)
       const cookie = `${SESSION_COOKIE}=${yield* (yield* Identity).openSession(a.user.id)}`
       const list = { jsonrpc: "2.0", id: 9, method: "tools/list", params: {} }
       const { authorization: _, ...open } = a.headers
@@ -282,7 +282,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Mcp", (it) => {
 
   it.effect("draws, reads, changes, shows and throws away", () =>
     Effect.gen(function*() {
-      const a = yield* connect("edit", true)
+      const a = yield* connect("member", true)
       const made = yield* a.tool("create_drawing", { title: "Parcours", ...sample })
       assert.isFalse(made.failed, made.text)
       const { edges, id, url } = made.value
@@ -314,11 +314,12 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Mcp", (it) => {
     Effect.gen(function*() {
       const drawings = yield* Drawings
       const sql = yield* PgClient.PgClient
-      const reader = yield* connect("edit", false)
-      const scoped = yield* connect("edit", true, "own")
-      const stranger = yield* connect("edit", true)
+      const reader = yield* connect("member", false)
+      const scoped = yield* connect("member", true, "own")
+      const stranger = yield* connect("member", true)
       const team = crypto.randomUUID()
-      yield* sql`INSERT INTO collections (id, name, team_access) VALUES (${team}, 'Équipe', 'edit')`
+      yield* sql`INSERT INTO collections (id, name, owner_id) VALUES (${team}, 'Commun', ${stranger.user.id})`
+      yield* sql`INSERT INTO workspace_members (owner_id, user_id, access) VALUES (${stranger.user.id}, ${reader.user.id}, 'edit'), (${stranger.user.id}, ${scoped.user.id}, 'edit')`
       const mine = yield* reader.as(drawings.create({ title: "À lire" }))
       const shared = yield* reader.as(drawings.create({ title: "Commun", collectionId: team }))
 

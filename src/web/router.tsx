@@ -60,7 +60,7 @@ const routes = root.addChildren([
         component: lazyRouteComponent(() => import("./pages/Search.tsx"), "SearchPage")
       }),
       createRoute({ getParentRoute: () => shell, path: "/shapes", component: lazyRouteComponent(() => import("./pages/Shapes.tsx"), "ShapesPage") }),
-      createRoute({ getParentRoute: () => shell, path: "/team", component: lazyRouteComponent(() => import("./pages/Team.tsx"), "TeamPage") }),
+      createRoute({ getParentRoute: () => shell, path: "/accounts", component: lazyRouteComponent(() => import("./pages/Accounts.tsx"), "AccountsPage") }),
       createRoute({ getParentRoute: () => shell, path: "/trash", component: lazyRouteComponent(() => import("./pages/Trash.tsx"), "TrashPage") }),
       createRoute({ getParentRoute: () => shell, path: "/settings", component: lazyRouteComponent(() => import("./pages/Settings.tsx"), "SettingsPage") }),
       createRoute({ getParentRoute: () => shell, path: "/settings/api", component: lazyRouteComponent(() => import("./pages/ApiKeys.tsx"), "ApiKeysPage") }),

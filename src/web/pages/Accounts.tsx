@@ -3,14 +3,15 @@ import { type ReactNode, useState } from "react"
 import type { Invite, Role } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, capital } from "../format.ts"
-import { named, plural, rich, t } from "../i18n.ts"
-import { collections, presence, useMe } from "../queries.ts"
+import { t } from "../i18n.ts"
+import { presence, useMe } from "../queries.ts"
 import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
+import { Pending } from "./Invitations.tsx"
 import { CopyField, PageHead, Problem, ROLES, SelectField, Table } from "./parts.tsx"
 
-const ROLE_OPTIONS: ReadonlyArray<readonly [Role, string]> = [["admin", ROLES.admin], ["edit", ROLES.edit], ["read", ROLES.read]]
-const asRole = (value: string): Role => ROLE_OPTIONS.find(([role]) => role === value)?.[0] ?? "read"
+const ROLE_OPTIONS: ReadonlyArray<readonly [Role, string]> = [["member", ROLES.member], ["admin", ROLES.admin]]
+const asRole = (value: string): Role => ROLE_OPTIONS.find(([role]) => role === value)?.[0] ?? "member"
 
 const InviteLink = ({ invite, onClose }: { readonly invite: Invite; readonly onClose: () => void }) => (
   <Dialog title={t("Invitation for {email}", { email: invite.email })} onClose={onClose} width={520}>
@@ -38,30 +39,24 @@ const ResetLink = ({ name, onClose, url }: { readonly name: string; readonly onC
 
 const NewInvite = ({ onClose, onMade }: { readonly onClose: () => void; readonly onMade: (invite: Invite) => void }) => {
   const [email, setEmail] = useState("")
-  const [role, setRole] = useState<Role>("edit")
-  const [collectionId, setCollectionId] = useState("")
-  const all = useQuery(collections)
-  const create = useChange(
-    () => run(api.people.createInvite({ payload: { email: email.trim(), role, collectionId: collectionId === "" ? undefined : collectionId } })),
-    ["invites"],
-    onMade
-  )
+  const [role, setRole] = useState<Role>("member")
+  const create = useChange(() => run(api.people.createInvite({ payload: { email: email.trim(), role } })), ["invites"], onMade)
   return (
-    <Dialog title={t("Invite someone")} onClose={onClose}>
+    <Dialog title={t("Open an account for someone")} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           create.mutate()
         }}
       >
+        <p className="muted">{t("They get a workspace of their own, and see nothing of yours.")}</p>
         <Field label={t("E-mail address")} type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        <SelectField label={t("Role")} value={role} options={ROLE_OPTIONS} onPick={(v) => setRole(asRole(v))} />
         <SelectField
-          label={t("Collection to open to them")}
-          hint={t("They can open the collections of the whole team in any case.")}
-          value={collectionId}
-          options={[["", t("None in particular")], ...(all.data ?? []).filter((c) => !c.personal).map((c) => [c.id, c.name] as const)]}
-          onPick={setCollectionId}
+          label={t("Role")}
+          hint={t("An admin also manages accounts, backups and the settings of the instance. Drawings of others stay out of their sight.")}
+          value={role}
+          options={ROLE_OPTIONS}
+          onPick={(v) => setRole(asRole(v))}
         />
         <div className="dialog-actions">
           <Button onClick={onClose}>{t("Cancel")}</Button>
@@ -71,54 +66,6 @@ const NewInvite = ({ onClose, onMade }: { readonly onClose: () => void; readonly
     </Dialog>
   )
 }
-
-const expiry = (invite: Invite): string => {
-  const hours = (invite.expiresAt.getTime() - Date.now()) / 3_600_000
-  if (hours <= 0) return t("link expired")
-  return hours < 24 ? t("expires in less than a day") : plural(Math.round(hours / 24), "expires in {n} day", "expires in {n} days")
-}
-
-const Pending = ({ onLink }: { readonly onLink: (invite: Invite) => void }) => {
-  const all = useQuery({ queryKey: ["invites"], queryFn: () => run(api.people.invites()) })
-  const renew = useChange((id: string) => run(api.people.renewInvite({ params: { id } })), ["invites"], onLink)
-  const cancel = useChange((id: string) => run(api.people.cancelInvite({ params: { id } })), ["invites"])
-  return (
-    <section className="pending" aria-labelledby="pending">
-      <h2 id="pending">{t("Pending invitations")}</h2>
-      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />)}
-      {all.data?.length === 0 && <p className="muted">{t("No pending invitations.")}</p>}
-      <ul className="list">
-        {all.data?.map((i) => (
-          <li key={i.id}>
-            <div className="grow">
-              <strong className="clip">{i.email}</strong>
-              <div className="muted small">
-                {i.target === null
-                  ? t("{role}, {expiry}", { role: ROLES[i.role], expiry: expiry(i) })
-                  : t("{role}, access to {target}, {expiry}", { role: ROLES[i.role], target: named(i.target), expiry: expiry(i) })}
-              </div>
-            </div>
-            <Button busy={renew.isPending && renew.variables === i.id} onClick={() => renew.mutate(i.id)}>{t("New link")}</Button>
-            <Button kind="danger" busy={cancel.isPending && cancel.variables === i.id} onClick={() => cancel.mutate(i.id)}>{t("Cancel")}</Button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-const Roles = () => (
-  <section className="box roles">
-    <h2>{t("What each role can do")}</h2>
-    <p>{rich("{role}: view, comment, follow a presentation.", { role: <strong>{ROLES.read}</strong> })}</p>
-    <p>{rich("{role}: draw, share, restore a version.", { role: <strong>{ROLES.edit}</strong> })}</p>
-    <p>
-      {rich("{role}: manage people, keys, backups and every collection of the team. The drafts of others stay private.", {
-        role: <strong>{ROLES.admin}</strong>
-      })}
-    </p>
-  </section>
-)
 
 /** `children`: under a table of unknown length, they come with it. */
 const People = ({ children }: { readonly children: ReactNode }) => {
@@ -146,8 +93,8 @@ const People = ({ children }: { readonly children: ReactNode }) => {
     <>
     {link !== null && <ResetLink {...link} onClose={() => setLink(null)} />}
     <Table
-      label={t("People in the team")}
-      columns={[[t("Person"), 34], [t("Role"), 18], ["Collections", 26], [t("Last visit"), 16], ["", 6]]}
+      label={t("Accounts")}
+      columns={[[t("Person"), 34], [t("Role"), 18], [t("Drawings"), 26], [t("Last visit"), 16], ["", 6]]}
       rows={all.data.map((u) => ({
         key: u.id,
         faded: u.disabled,
@@ -168,7 +115,7 @@ const People = ({ children }: { readonly children: ReactNode }) => {
             title={u.id === me.id ? t("Only another admin can change your role") : undefined}
             onPick={(role) => change.mutate({ id: u.id, name: u.name, role: asRole(role) })}
           />,
-          u.role === "admin" ? t("All") : u.collections.length === 0 ? t("None") : u.collections.map(named).join(", "),
+          u.drawings,
           online.has(u.id) ? t("Online") : u.lastSeenAt === null ? t("Never") : capital(ago(u.lastSeenAt)),
           u.id !== me.id && (
             <Menu
@@ -192,21 +139,18 @@ const People = ({ children }: { readonly children: ReactNode }) => {
   )
 }
 
-export const TeamPage = () => {
+export const AccountsPage = () => {
   const { user } = useMe()
   const [inviting, setInviting] = useState(false)
   const [link, setLink] = useState<Invite | null>(null)
   if (user.role !== "admin") return <Empty title={t("This page is for admins only")} />
   return (
     <main className="main narrow">
-      <PageHead title={t("Team")} echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>{t("Invite")}</Button>}>
-        {t("The role applies to the whole instance. Each collection can then open or restrict its own access.")}
+      <PageHead title={t("Accounts")} echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>{t("Invite")}</Button>}>
+        {t("Everybody has a workspace of their own, and invites whoever they want to it.")}
       </PageHead>
       <People>
-        <div className="columns team-foot">
-          <Pending onLink={setLink} />
-          <Roles />
-        </div>
+        <div className="accounts-foot"><Pending filter={(i) => i.workspaceId === null && i.drawingId === null} /></div>
       </People>
       {inviting && (
         <NewInvite

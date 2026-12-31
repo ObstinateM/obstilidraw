@@ -24,7 +24,7 @@ test("the interface speaks the language of the browser, and changes on request",
 
 test("no page mixes the two languages", async ({ browser }) => {
   const alice = await as(browser, "Alice Martin", { locale: "en-US" })
-  const c = await call(alice, "POST", "/collections", { name: "Plans", teamAccess: null })
+  const c = await call(alice, "POST", "/collections", { name: "Plans" })
   const made = await call(alice, "POST", "/drawings", { title: "Hall", collectionId: c.id, elements: [box(0, 0)] })
   // Names and texts of the other tests are in French: only what the interface says itself is looked at.
   const french = /\b(dessins?|partager|corbeille|réglages|modifié|équipe|annuler|supprimer|aucune?|votre|vous|sauvegarde|historique)\b/i
@@ -36,7 +36,7 @@ test("no page mixes the two languages", async ({ browser }) => {
     await alice.goto(path)
     await expect(alice.getByRole("button", { name: words }).or(alice.getByRole("link", { name: words })).first()).toBeVisible()
     // The other tests make collections, keys and libraries of their own, with French names.
-    const others = (await alice.locator("nav[aria-label=Collections], table, .shapes-title").allInnerTexts()).join("\n").split("\n")
+    const others = (await alice.locator("aside nav, table, .shapes-title").allInnerTexts()).join("\n").split("\n")
     const labels = await alice.locator("button[aria-label], input, textarea, main, aside").evaluateAll((all) =>
       all.map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("placeholder") ?? ""}`))
     const said = [...(await alice.locator("body").innerText()).split("\n").filter((line) => !others.includes(line)), ...labels]

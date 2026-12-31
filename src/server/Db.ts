@@ -16,6 +16,82 @@ export const oldWords = Effect.gen(function*() {
     WHERE summary ~ '^(création|aucun changement visible|[0-9]+ (ajouté|modifié|supprimé)s?(, |$))'`
 })
 
+/** What the fourth migration takes away. A backup made before it still names them. */
+export const WORKSPACES = 4
+export const REMOVED: Readonly<Record<string, ReadonlyArray<string>>> = {
+  collections: ["team_access"],
+  invites: ["collection_id"],
+  collection_members: ["collection_id", "user_id", "access"]
+}
+
+/** Puts back what the fourth migration takes away, to receive a backup made before it. `toWorkspaces` comes next. */
+export const beforeWorkspaces = Effect.gen(function*() {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`ALTER TABLE users DROP CONSTRAINT users_role_check`
+  yield* sql`ALTER TABLE collections ALTER COLUMN owner_id DROP NOT NULL, ADD COLUMN team_access text`
+  yield* sql`ALTER TABLE invites ADD COLUMN collection_id uuid`
+  yield* sql`CREATE TABLE collection_members (
+    collection_id uuid NOT NULL REFERENCES collections ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    access text NOT NULL,
+    PRIMARY KEY (collection_id, user_id)
+  )`
+})
+
+/**
+ * From one team sharing collections to one workspace for each person. A
+ * collection goes to whoever created it, if they still managed it. The people it was open to keep each of
+ * its drawings, with the rights they had, and never receive the whole workspace:
+ * that would show them drawings that were not theirs to see.
+ */
+export const toWorkspaces = Effect.gen(function*() {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`CREATE TABLE IF NOT EXISTS workspace_members (
+    owner_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+    access text NOT NULL CHECK (access IN ('read', 'comment', 'edit')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (owner_id, user_id),
+    CHECK (owner_id <> user_id)
+  )`
+  yield* sql`CREATE INDEX IF NOT EXISTS workspace_members_user ON workspace_members (user_id)`
+  yield* sql`CREATE INDEX IF NOT EXISTS drawing_members_user ON drawing_members (user_id)`
+  yield* sql`ALTER TABLE collections ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES users ON DELETE CASCADE`
+  yield* sql`UPDATE collections c SET owner_id = coalesce(
+    personal_of,
+    (SELECT u.id FROM users u WHERE u.id = c.created_by AND NOT u.disabled AND (u.role = 'admin'
+      OR EXISTS (SELECT 1 FROM collection_members m WHERE m.collection_id = c.id AND m.user_id = u.id AND m.access = 'manage'))),
+    (SELECT u.id FROM collection_members m JOIN users u ON u.id = m.user_id
+      WHERE m.collection_id = c.id AND m.access = 'manage' AND NOT u.disabled ORDER BY u.created_at LIMIT 1),
+    (SELECT id FROM users ORDER BY disabled, role <> 'admin', created_at LIMIT 1))`
+  yield* sql`CREATE INDEX IF NOT EXISTS collections_owner ON collections (owner_id)`
+
+  // Readers of the instance could only comment, whatever else was written.
+  yield* sql`UPDATE drawing_members m SET access = 'comment' FROM users u
+    WHERE u.id = m.user_id AND u.role = 'read' AND m.access IN ('edit', 'manage')`
+  yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access)
+    SELECT d.id, u.id, CASE
+      WHEN u.role = 'read' THEN 'comment'
+      WHEN m.access = 'manage' THEN 'manage'
+      WHEN m.access = 'edit' OR c.team_access = 'edit' THEN 'edit'
+      ELSE 'comment' END
+    FROM drawings d JOIN collections c ON c.id = d.collection_id CROSS JOIN users u
+    LEFT JOIN collection_members m ON m.collection_id = c.id AND m.user_id = u.id
+    WHERE c.personal_of IS NULL AND u.id <> c.owner_id AND (m.access IS NOT NULL OR c.team_access IS NOT NULL)
+    ON CONFLICT (drawing_id, user_id) DO UPDATE SET access = CASE
+      WHEN array_position(ARRAY['read', 'comment', 'edit', 'manage'], excluded.access)
+        > array_position(ARRAY['read', 'comment', 'edit', 'manage'], drawing_members.access)
+      THEN excluded.access ELSE drawing_members.access END`
+
+  yield* sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`
+  yield* sql`UPDATE users SET role = 'member' WHERE role IN ('edit', 'read')`
+  yield* sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'member'))`
+  yield* sql`ALTER TABLE invites ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES users ON DELETE CASCADE, DROP COLUMN collection_id`
+  yield* sql`UPDATE invites SET role = 'member' WHERE role IN ('edit', 'read')`
+  yield* sql`DROP TABLE collection_members`
+  yield* sql`ALTER TABLE collections ALTER COLUMN owner_id SET NOT NULL, DROP COLUMN team_access`
+})
+
 const migrations = PgMigrator.fromRecord({
   "0001_initial": Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
@@ -195,7 +271,8 @@ const migrations = PgMigrator.fromRecord({
     const sql = yield* SqlClient.SqlClient
     yield* sql`ALTER TABLE users ADD COLUMN password_hash text, ADD COLUMN reset_hash text UNIQUE, ADD COLUMN reset_expires_at timestamptz`
   }),
-  "0003_english": oldWords
+  "0003_english": oldWords,
+  "0004_workspaces": toWorkspaces
 })
 
 const Client = Layer.unwrap(Effect.gen(function*() {

@@ -21,7 +21,7 @@ export const as = async (browser: Browser, who: Who, options: Parameters<Browser
   if ((await (await context.request.get("/api/v1/me")).json()).user === null) {
     const admin = await browser.newContext()
     await signIn(await admin.newPage(), "Alice Martin")
-    const made = await admin.request.post("/api/v1/invites", { headers: ORIGIN, data: { email: EMAIL[who], role: "edit" } })
+    const made = await admin.request.post("/api/v1/invites", { headers: ORIGIN, data: { email: EMAIL[who], role: "member" } })
     expect(made.ok(), await made.text()).toBe(true)
     await admin.close()
     await signIn(page, who)

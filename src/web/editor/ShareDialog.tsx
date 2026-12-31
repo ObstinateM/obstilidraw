@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { type Access, allows, type DrawingSummary, type Invite, type Member, type ShareLink, type User } from "../../shared/Domain.ts"
+import { type Access, allows, type DrawingSummary, type LinkAccess, type Member, type ShareLink, type User } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { date } from "../format.ts"
-import { named, plural, quoted, rich, t } from "../i18n.ts"
+import { plural, quoted, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
-import { CopyButton, CopyField } from "../pages/parts.tsx"
-import { client, refresh } from "../queries.ts"
+import { InviteForm, Pending } from "../pages/Invitations.tsx"
+import { CopyButton, RIGHTS } from "../pages/parts.tsx"
+import { audience, client, refresh } from "../queries.ts"
 import { Bones, Button, Dialog, Field, PersonLine, Select, Toggle, useSay } from "../ui.tsx"
 
-const LEVELS: ReadonlyArray<readonly [Access, string]> = [["read", t("Can view")], ["comment", t("Can comment")], ["edit", t("Can edit")], ["manage", t("Can manage")]]
-type LinkAccess = ShareLink["access"]
+const LEVELS: ReadonlyArray<readonly [Access, string]> = [["read", RIGHTS.read], ["comment", RIGHTS.comment], ["edit", RIGHTS.edit], ["manage", RIGHTS.manage]]
 const LINK_LEVELS: ReadonlyArray<readonly [LinkAccess, string]> = [["read", t("View only")], ["comment", t("Can comment")], ["edit", t("Can edit")]]
+const TOUCHED = ["drawing-members", "drawings"]
 const DAY = 24 * 3600 * 1000
 
 const useAct = () => {
@@ -31,16 +32,13 @@ const useAct = () => {
 
 const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly user: User | null }) => {
   const params = { id: drawing.id }
-  const list = useQuery({ queryKey: ["drawing-members", drawing.id], queryFn: () => run(api.sharing.members({ params })) })
-  const [email, setEmail] = useState("")
-  const [access, setAccess] = useState<LinkAccess>("edit")
-  const [invited, setInvited] = useState<Invite | null>(null)
+  const list = useQuery(audience(drawing.id))
   const [busy, act] = useAct()
   const say = useSay()
-  const again = () => refresh("drawing-members", "drawings")
 
   const right = (m: Member) => {
-    if (m.inherited) return <span className="muted small">{m.access === "manage" ? "Admin" : t("{right}, through the collection", { right: LEVELS.find(([v]) => v === m.access)?.[1] ?? "" })}</span>
+    if (m.user.id === drawing.owner.id) return <span className="muted small">{t("Owner")}</span>
+    if (m.inherited) return <span className="muted small">{t("{right}, through the workspace", { right: RIGHTS[m.access] })}</span>
     return (
       <Select
         label={t("Rights of {name}", { name: m.user.name })}
@@ -51,7 +49,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
           void act(async () => {
             const at = { params: { ...params, user: m.user.id } }
             await (v === "" ? run(api.sharing.removeMember(at)) : run(api.sharing.setMember({ ...at, payload: { access: v as Access } })))
-            await again()
+            await refresh(...TOUCHED)
           })}
       />
     )
@@ -60,34 +58,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const inherited = (list.data?.length ?? 0) - direct.length
   return (
     <section className="share-people">
-      <form
-        className="copy-line"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void act(async () => {
-            const { invite } = await run(api.sharing.invite({ params, payload: { email: email.trim(), access } }))
-            setInvited(invite)
-            if (invite === null) say(t("Added to the drawing"))
-            setEmail("")
-            await again()
-          })
-        }}
-      >
-        <Field label={t("Invite by e-mail address")} type="email" required placeholder={t("theo@example.com")} value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Select label={t("Rights of the person invited")} value={access} options={LEVELS.slice(0, 3)} onPick={(v) => setAccess(v as LinkAccess)} />
-        <Button type="submit" kind="primary" busy={busy} disabled={email.trim() === ""}>{t("Invite")}</Button>
-      </form>
-      {invited?.url != null && (
-        <div className="box stack">
-          <p>
-            {rich("{email} does not have an account yet. Send them this address, valid until {date}. Obstilidraw does not send e-mail.", {
-              email: <strong>{invited.email}</strong>,
-              date: date(invited.expiresAt)
-            })}
-          </p>
-          <CopyField label={t("Invitation address")} value={invited.url} done={t("Invitation copied")} />
-        </div>
-      )}
+      <InviteForm send={(payload) => run(api.sharing.invite({ params, payload }))} keys={TOUCHED} onAdded={() => say(t("Added to the drawing"))} />
       {list.isPending && <Bones rows={3} faces />}
       {list.isError && <p className="muted">{list.error.message}</p>}
       <ul className="list">
@@ -102,12 +73,13 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
         <p className="muted small">
           {plural(
             inherited,
-            "{n} other member of the collection {name} also has access.",
-            "{n} other members of the collection {name} also have access.",
-            { name: named(drawing.collectionName) }
+            "{n} other person of the workspace of {name} also has access.",
+            "{n} other people of the workspace of {name} also have access.",
+            { name: drawing.owner.name }
           )}
         </p>
       )}
+      <Pending filter={(i) => i.drawingId === drawing.id} />
     </section>
   )
 }

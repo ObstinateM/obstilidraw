@@ -1,9 +1,9 @@
-/** Addresses were in French until version 0.3. Links already sent, invitations included, keep working. */
+/** Addresses were in French until version 0.3, and accounts were a team until 0.5. Links already sent keep working. */
 const PATHS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/partages$/, "/shared"],
   [/^\/recherche$/, "/search"],
   [/^\/formes$/, "/shapes"],
-  [/^\/equipe$/, "/team"],
+  [/^\/(equipe|team)$/, "/accounts"],
   [/^\/corbeille$/, "/trash"],
   [/^\/reglages\/ia$/, "/settings/ai"],
   [/^\/reglages(\/api)?$/, "/settings$1"],

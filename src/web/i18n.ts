@@ -39,7 +39,11 @@ export const setLang = (next: Lang) => {
 }
 
 const PLACE = /\{(\w+)\}/g
-const fill = (text: string, values: Readonly<Record<string, string | number>>) => text.replace(PLACE, (_, name: string) => String(values[name] ?? ""))
+/** French shortens "de" before a vowel: "Espace de {name}" gives "Espace d'Alice". No English text holds "de {". */
+const shorten = (text: string, values: Readonly<Record<string, string | number>>) =>
+  text.replace(/\bde \{(\w+)\}/g, (all, name: string) => (/^[aeiouy]/i.test(String(values[name] ?? "").normalize("NFD")) ? `d'{${name}}` : all))
+const fill = (text: string, values: Readonly<Record<string, string | number>>) =>
+  shorten(text, values).replace(PLACE, (_, name: string) => String(values[name] ?? ""))
 const say = (key: Key) => (lang === "fr" ? FRENCH[key] : key)
 
 /** `t("Move {title}", { title })` */

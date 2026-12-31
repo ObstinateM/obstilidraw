@@ -33,7 +33,7 @@ const KEEP = 60
  * Raise it when an answer kept on the device changes shape in `src/shared`:
  * lists saved by an older version would otherwise break the page that reads them.
  */
-const SHAPE = 2
+const SHAPE = 3
 let opened: Promise<IDBPDatabase<Schema>> | null = null
 const db = () =>
   opened ??= openDB<Schema>("obstilidraw", 1, {

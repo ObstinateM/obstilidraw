@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
-import { type DragEvent, useEffect, useRef, useState } from "react"
-import { allows, type Collection } from "../shared/Domain.ts"
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { allows, type Collection, type Person as Someone } from "../shared/Domain.ts"
 import { raw } from "./api.ts"
 import { LANGUAGES, named, otherLang, plural, setLang, t } from "./i18n.ts"
 import { Icon, type IconName, Mark } from "./icons.tsx"
@@ -10,14 +10,14 @@ import { useMoveDrawing } from "./pages/actions.tsx"
 import { DRAWING_TYPE } from "./pages/DrawingCard.tsx"
 import { isWaiting, ROLES, useLocalDrawings } from "./pages/parts.tsx"
 import { SearchBox } from "./pages/SearchBox.tsx"
-import { NewCollection } from "./pages/ShareCollection.tsx"
+import { NewCollection, WorkspaceDialog } from "./pages/Workspace.tsx"
 import { collections, drawings, presence, useMe, useOnline } from "./queries.ts"
 import { setTheme, useTheme } from "./theme.ts"
 import { Ask, Avatar, Avatars, Button, HoverCard, Menu, PersonLine, tip, useSay } from "./ui.tsx"
 import "./pages/pages.css"
 
 const TITLES: ReadonlyArray<readonly [path: string, title: string]> = [
-  ["/shapes", t("Shapes")], ["/team", t("Team")], ["/trash", t("Trash")], ["/settings", t("Settings")], ["/search", t("Search")]
+  ["/shapes", t("Shapes")], ["/accounts", t("Accounts")], ["/trash", t("Trash")], ["/settings", t("Settings")], ["/search", t("Search")]
 ]
 
 const CollectionLink = ({ collection }: { readonly collection: Collection }) => {
@@ -42,51 +42,71 @@ const CollectionLink = ({ collection }: { readonly collection: Collection }) => 
         move.mutate({ id: e.dataTransfer.getData(DRAWING_TYPE), to: collection })
       }}
     >
-      <Icon name={collection.personal ? "lock" : "frame"} />
+      <Icon name={collection.personal ? "pen" : "frame"} />
       <span className="grow clip">{named(collection.name)}</span>
       <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{over ? t("Move here") : collection.drawings}</span>
     </Link>
   )
 }
 
-const Collections = () => {
-  const { user } = useMe()
+/** The collections of one person, with who else can open them. */
+const Workspace = ({ children, edits, owner, title }: {
+  readonly owner: Someone
+  readonly title: string
+  readonly edits: boolean
+  readonly children: ReactNode
+}) => {
   const navigate = useNavigate()
-  const mine = useQuery(collections)
-  const all = useQuery(drawings)
-  const [creating, setCreating] = useState(false)
-  const open = new Set((mine.data ?? []).map((c) => c.id))
-  const shared = mine.data === undefined ? 0 : (all.data ?? []).filter((d) => !open.has(d.collectionId)).length
+  const [dialog, setDialog] = useState<"people" | "new" | null>(null)
+  const close = () => setDialog(null)
   return (
-    <nav aria-label="Collections">
+    <nav aria-label={title}>
       <div className="nav-title">
-        Collections
-        {user.role !== "read" && <Button kind="ghost" icon="plus" aria-label={t("New collection")} onClick={() => setCreating(true)} />}
+        <span className="grow clip">{title}</span>
+        <Button kind="ghost" icon="people" aria-label={t("People: {name}", { name: title })} onClick={() => setDialog("people")} />
+        {edits && <Button kind="ghost" icon="plus" aria-label={t("New collection: {name}", { name: title })} onClick={() => setDialog("new")} />}
       </div>
-      {mine.data?.map((c) => <CollectionLink key={c.id} collection={c} />)}
-      {mine.isPending && ["w1", "w2", "w3"].map((k) => <span key={k} className="nav-link bones" aria-hidden="true"><span className="bone line-1" /></span>)}
-      {mine.data === undefined && mine.isError && (
-        <Button icon="redo" onClick={() => void mine.refetch()}>{t("Try again")}</Button>
-      )}
-      {shared > 0 && (
-        <Link to="/shared" className="nav-link">
-          <Icon name="people" />
-          <span className="grow">{t("Shared with me")}</span>
-          <span className="count">{shared}</span>
-        </Link>
-      )}
-      {creating && (
-        <NewCollection
-          onClose={() => setCreating(false)}
-          onMade={(made) => navigate({ to: "/c/$id", params: { id: made.id } })}
-        />
-      )}
+      {children}
+      {dialog === "people" && <WorkspaceDialog owner={owner} onClose={close} />}
+      {dialog === "new" && <NewCollection owner={owner} onClose={close} onMade={(made) => navigate({ to: "/c/$id", params: { id: made.id } })} />}
     </nav>
   )
 }
 
+const Workspaces = () => {
+  const { user } = useMe()
+  const mine = useQuery(collections)
+  const shared = (useQuery(drawings).data ?? []).filter((d) => d.workspace === null).length
+  const all = mine.data ?? []
+  const others = Array.from(new Map(all.filter((c) => c.owner.id !== user.id).map((c) => [c.owner.id, c])).values())
+  const links = (owner: string) => all.filter((c) => c.owner.id === owner).map((c) => <CollectionLink key={c.id} collection={c} />)
+  return (
+    <>
+    <Workspace owner={user} title={t("My workspace")} edits>
+      {links(user.id)}
+      {mine.isPending && ["w1", "w2", "w3"].map((k) => <span key={k} className="nav-link bones" aria-hidden="true"><span className="bone line-1" /></span>)}
+      {mine.data === undefined && mine.isError && (
+        <Button icon="redo" onClick={() => void mine.refetch()}>{t("Try again")}</Button>
+      )}
+    </Workspace>
+    {others.map((c) => (
+      <Workspace key={c.owner.id} owner={c.owner} title={c.owner.name} edits={allows(c.access, "edit")}>{links(c.owner.id)}</Workspace>
+    ))}
+    {shared > 0 && (
+      <nav aria-label={t("Shared with me")}>
+        <Link to="/shared" className="nav-link">
+          <Icon name="share" />
+          <span className="grow">{t("Shared with me")}</span>
+          <span className="count">{shared}</span>
+        </Link>
+      </nav>
+    )}
+    </>
+  )
+}
+
 const PageLink = ({ to, icon, children }: {
-  readonly to: "/shapes" | "/team" | "/trash" | "/settings" | "/settings/api"
+  readonly to: "/shapes" | "/accounts" | "/trash" | "/settings" | "/settings/api"
   readonly icon: IconName
   readonly children: string
 }) => {
@@ -159,7 +179,7 @@ const Person = () => {
   }
   return (
     <div className="nav-me row">
-      <PersonLine person={user} under={ROLES[user.role]} />
+      <PersonLine person={user} under={user.role === "admin" ? ROLES.admin : user.email} />
       <Menu
         label={t("Your account")}
         items={[
@@ -258,10 +278,10 @@ export const Shell = () => {
       >
         <Link to="/" className="brand"><Mark /><span>Obstilidraw</span></Link>
         <SearchBox onEnter={() => setOpen(false)} />
-        <Collections />
+        <Workspaces />
         <nav aria-label={t("Main")} className="nav-bottom">
           <PageLink to="/shapes" icon="shapes">{t("Shapes")}</PageLink>
-          {admin && <PageLink to="/team" icon="share">{t("Team")}</PageLink>}
+          {admin && <PageLink to="/accounts" icon="people">{t("Accounts")}</PageLink>}
           <PageLink to="/trash" icon="trash">{t("Trash")}</PageLink>
           <PageLink to={admin ? "/settings" : "/settings/api"} icon="gear">{t("Settings")}</PageLink>
         </nav>

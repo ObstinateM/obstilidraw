@@ -705,9 +705,11 @@ const writing = <T extends Tool.Any>(tool: T, destructive: boolean): T =>
 const Tools = Toolkit.make(
   reading(Tool.make("list_collections", {
     ...common,
-    description: "Lists the collections (folders of drawings) you can open, with what you may do in each: read, comment, edit or manage. The personal one holds private drafts.",
+    description: "Lists the collections (folders of drawings) you can open, whose workspace each one is in, and what you may do there: read, comment, edit or manage. The personal ones hold drafts.",
     success: Schema.Struct({
-      collections: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, personal: Schema.Boolean, access: Schema.String, drawings: Schema.Finite }))
+      collections: Schema.Array(Schema.Struct({
+        id: Schema.String, name: Schema.String, owner: Schema.String, personal: Schema.Boolean, access: Schema.String, drawings: Schema.Finite
+      }))
     })
   })),
   reading(Tool.make("list_drawings", {
@@ -754,7 +756,7 @@ const Tools = Toolkit.make(
   })),
   writing(Tool.make("create_drawing", {
     ...common,
-    description: "Creates a drawing from nodes, arrows and free texts. Leave out the positions unless the layout matters: nodes are then placed in layers that follow the arrows. Without collectionId it goes to your private drafts. Raw Excalidraw elements are accepted too, for what the simple form cannot express.",
+    description: "Creates a drawing from nodes, arrows and free texts. Leave out the positions unless the layout matters: nodes are then placed in layers that follow the arrows. Without collectionId it goes to your drafts. Raw Excalidraw elements are accepted too, for what the simple form cannot express.",
     parameters: Schema.Struct({
       title: Title,
       collectionId: Schema.optional(Uuid),
@@ -819,11 +821,12 @@ const Handlers = Tools.toLayer(Effect.gen(function*() {
   return {
     list_collections: Effect.fn(function*() {
       const user = yield* requireUser()
-      const rows = yield* sql<{ id: string; name: string; personal: boolean; drawings: number }>`
-        SELECT c.id, c.name, c.personal_of IS NOT NULL AS personal,
+      const rows = yield* sql<{ id: string; name: string; owner: string; personal: boolean; drawings: number }>`
+        SELECT c.id, c.name, o.name AS owner, c.personal_of IS NOT NULL AS personal,
           (SELECT count(*)::int FROM drawings d WHERE d.collection_id = c.id AND d.deleted_at IS NULL) AS drawings
-        FROM collections c WHERE c.personal_of IS NULL OR c.personal_of = ${user.id}
-        ORDER BY c.personal_of IS NULL, lower(c.name)`.pipe(Effect.orDie)
+        FROM collections c JOIN users o ON o.id = c.owner_id
+        WHERE c.owner_id = ${user.id} OR EXISTS (SELECT 1 FROM workspace_members w WHERE w.owner_id = c.owner_id AND w.user_id = ${user.id})
+        ORDER BY c.owner_id <> ${user.id}, lower(o.name), c.personal_of IS NULL, lower(c.name)`.pipe(Effect.orDie)
       const collections = yield* Effect.forEach(rows, (row) =>
         access.collection(row.id, "read").pipe(Effect.map((level) => [{ ...row, access: level }]), Effect.orElseSucceed(() => [])))
       return { collections: collections.flat() }

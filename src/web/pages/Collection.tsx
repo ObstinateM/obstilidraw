@@ -6,12 +6,12 @@ import { api, run } from "../api.ts"
 import { LOCALE, named, plural, quoted, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import type { LocalDrawing } from "../offline.ts"
-import { collections, drawings, recent, refresh } from "../queries.ts"
+import { collections, drawings, recent, refresh, useMe } from "../queries.ts"
 import { Ask, Button, Empty, glide, Menu, type MenuItem, Select, useSay } from "../ui.tsx"
 import { homeCollection, rememberCollection, useImport, useNewDrawing } from "./actions.tsx"
 import { CardBones, DrawingCard } from "./DrawingCard.tsx"
-import { Problem, useLocalDrawings, useSmall, useTitle } from "./parts.tsx"
-import { ShareCollection } from "./ShareCollection.tsx"
+import { placeOf, Problem, useLocalDrawings, useSmall, useTitle } from "./parts.tsx"
+import { WorkspaceDialog } from "./Workspace.tsx"
 
 const route = getRouteApi("/signed-in/shell/c/$id")
 
@@ -48,7 +48,7 @@ const useDrawings = () => {
 const Grid = ({ all, local, under }: {
   readonly all: ReadonlyArray<DrawingSummary>
   readonly local: ReadonlyMap<string, LocalDrawing>
-  readonly under?: (drawing: DrawingSummary) => string
+  readonly under?: (drawing: DrawingSummary) => string | undefined
 }) => (
   <div className="grid">
     {all.map((d) => <DrawingCard key={d.id} drawing={d} local={local.get(d.id)} under={under?.(d)} />)}
@@ -60,39 +60,36 @@ export const Home = () => {
   if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <main className="main"><CardBones /></main>
   const home = homeCollection(all.data)
   return home === undefined
-    ? <Empty title={t("No collection is open to you")}><p>{t("Ask an admin to add you to one of them.")}</p></Empty>
+    ? <Empty title={t("No drawings here yet")} />
     : <Navigate to="/c/$id" params={{ id: home.id }} replace />
 }
 
 export const SharedPage = () => {
   useTitle(t("Shared with me"))
-  const mine = useQuery(collections)
   const { all, error, local, refetch } = useDrawings()
   const [sort, setSort] = useSort()
-  if (all === undefined || mine.data === undefined) {
-    const failed = error ?? mine.error
-    return failed === null ? <main className="main"><CardBones /></main> : <Problem error={failed} retry={() => Promise.all([refetch(), mine.refetch()])} />
-  }
-  const open = new Set(mine.data.map((c) => c.id))
-  const shown = all.filter((d) => !open.has(d.collectionId)).sort(ORDER[sort])
+  if (all === undefined) return error === null ? <main className="main"><CardBones /></main> : <Problem error={error} retry={refetch} />
+  const shown = all.filter((d) => d.workspace === null).sort(ORDER[sort])
   return (
     <main className="main">
       <header className="page-head">
         <div>
           <h1>{t("Shared with me")}</h1>
-          <p>{t("Single drawings, from collections that are not open to you")}</p>
+          <p>{t("Single drawings, from the workspaces of other people")}</p>
         </div>
         <Select label={t("Sort")} value={sort} options={SORTS} onPick={setSort} />
       </header>
       {shown.length === 0
         ? <Empty title={t("No single drawing is shared with you")} />
-        : <Grid all={shown} local={local} />}
+        : <Grid all={shown} local={local} under={(d) => (d.live.length > 0 ? undefined : d.owner.name)} />}
     </main>
   )
 }
 
-const audience = (c: Collection): string =>
-  c.personal ? t("private collection") : c.members > 1 ? plural(c.members - 1, "shared with {n} person", "shared with {n} people") : t("not shared yet")
+const audience = (c: Collection, me: string): string =>
+  c.owner.id !== me
+    ? t("workspace of {name}", { name: c.owner.name })
+    : c.members === 0 ? t("only you") : plural(c.members, "shared with {n} person", "shared with {n} people")
 
 /** Files dropped anywhere on the page. Cards being moved are not files and are left alone. */
 const useFileDrop = (send: ((files: ReadonlyArray<File>) => void) | null) => {
@@ -119,12 +116,12 @@ const useFileDrop = (send: ((files: ReadonlyArray<File>) => void) | null) => {
   }
 }
 
-const OtherCollections = ({ all }: { readonly all: ReadonlyArray<Collection> }) => (
+const OtherCollections = ({ all, me }: { readonly all: ReadonlyArray<Collection>; readonly me: string }) => (
   <nav aria-label={t("Other collections")} className="other-collections">
     {all.map((c) => (
       <Link key={c.id} to="/c/$id" params={{ id: c.id }}>
         <Icon name="next" />
-        <span className="grow clip">{named(c.name)}</span>
+        <span className="grow clip">{placeOf(c, me)}</span>
         <span className="muted">{c.drawings}</span>
       </Link>
     ))}
@@ -132,15 +129,15 @@ const OtherCollections = ({ all }: { readonly all: ReadonlyArray<Collection> }) 
 )
 
 const CollectionView = ({ collection, others }: { readonly collection: Collection; readonly others: ReadonlyArray<Collection> }) => {
+  const { user } = useMe()
   const small = useSmall()
   const say = useSay()
   const navigate = useNavigate()
   const { all, error, local, refetch } = useDrawings()
   const lately = useQuery(recent)
   const [sort, setSort] = useSort()
-  const [dialog, setDialog] = useState<"share" | "rename" | "remove" | null>(null)
+  const [dialog, setDialog] = useState<"people" | "rename" | "remove" | null>(null)
   const edits = allows(collection.access, "edit")
-  const manages = allows(collection.access, "manage") && !collection.personal
   const create = useNewDrawing()
   const importing = useImport(collection.id)
   const drop = useFileDrop(edits ? importing.send : null)
@@ -151,16 +148,16 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
   const elsewhere = small ? [] : (lately.data ?? []).filter((d) => d.collectionId !== collection.id).slice(0, 4)
   const close = () => setDialog(null)
 
-  const share: MenuItem = { label: t("Share"), icon: "share", onPick: () => setDialog("share") }
+  const people = { label: collection.owner.id === user.id ? t("Invite") : t("People"), icon: "people", onPick: () => setDialog("people") } as const
   const items: ReadonlyArray<MenuItem> = [
     ...(small
       ? [
-        ...(collection.personal ? [] : [share]),
+        people,
         ...(edits ? [{ label: t("Import"), icon: "dl", onPick: importing.pick } as const] : []),
         ...SORTS.map(([key, label]): MenuItem => ({ label, icon: key === sort ? "check" : undefined, onPick: () => setSort(key) }))
       ]
       : []),
-    ...(manages
+    ...(edits && !collection.personal
       ? [
         { label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") },
         { label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") }
@@ -204,28 +201,28 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
             <h1 className="clip">{named(collection.name)}</h1>
             {items.length > 0 && <Menu label={t("Actions on the collection {name}", { name: named(collection.name) })} items={items} />}
           </div>
-          {!small && <p>{plural(shown?.length ?? collection.drawings, "{n} drawing", "{n} drawings")}, {audience(collection)}</p>}
+          {!small && <p>{plural(shown?.length ?? collection.drawings, "{n} drawing", "{n} drawings")}, {audience(collection, user.id)}</p>}
         </div>
         {!small && (
           <>
             <Select label={t("Sort")} value={sort} options={SORTS} onPick={setSort} />
-            {!collection.personal && <Button icon="share" onClick={share.onPick}>{t("Share")}</Button>}
+            <Button icon={people.icon} onClick={people.onPick}>{people.label}</Button>
             {edits && <Button icon="dl" busy={importing.busy} onClick={importing.pick}>{t("Import")}</Button>}
             {edits && newDrawing}
           </>
         )}
       </header>
       {body()}
-      {small && <OtherCollections all={others} />}
+      {small && <OtherCollections all={others} me={user.id} />}
       {small && edits && <div className="bottom-action">{newDrawing}</div>}
       {shown !== undefined && elsewhere.length > 0 && (
         <section aria-labelledby="elsewhere">
           <h2 id="elsewhere" className="section-title">{t("Recently opened elsewhere")}</h2>
-          <Grid all={elsewhere} local={local} under={(d) => named(d.collectionName)} />
+          <Grid all={elsewhere} local={local} under={(d) => placeOf({ name: d.collectionName, owner: d.owner }, user.id)} />
         </section>
       )}
       {importing.ui}
-      {dialog === "share" && <ShareCollection collection={collection} onClose={close} />}
+      {dialog === "people" && <WorkspaceDialog owner={collection.owner} onClose={close} />}
       {dialog === "rename" && (
         <Ask
           title={t("Rename the collection")}
@@ -242,7 +239,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
       {dialog === "remove" && (
         <Ask
           title={t("Delete {title}?", { title: quoted(collection.name) })}
-          text={t("Only an empty collection can be deleted. Its access rights go with it.")}
+          text={t("Only an empty collection can be deleted.")}
           action={t("Delete")}
           danger
           onDone={async () => {

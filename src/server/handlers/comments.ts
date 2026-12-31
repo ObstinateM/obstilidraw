@@ -5,7 +5,7 @@ import { Api, CurrentCaller, Forbidden, Invalid, NotFound } from "../../shared/A
 import { allows, type Comment, type Person, type Thread } from "../../shared/Domain.ts"
 import { colorFor, fold } from "../../shared/elements.ts"
 import { says } from "../../shared/messages.ts"
-import { Access } from "../Access.ts"
+import { Access, audienceOf } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { Rooms } from "../Rooms.ts"
 
@@ -44,6 +44,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
   })
 
   const write = Effect.fnUntraced(function*(
+    drawingId: string,
     threadId: string,
     input: { readonly body: string; readonly mentions: ReadonlyArray<string>; readonly guestName?: string | undefined }
   ) {
@@ -54,7 +55,8 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
     yield* sql`INSERT INTO comments (id, thread_id, user_id, guest_name, body, search_body)
       VALUES (${id}, ${threadId}, ${user?.id ?? null}, ${guestName}, ${input.body}, ${fold(input.body)})`
     if (user !== null && input.mentions.length > 0) {
-      yield* sql`INSERT INTO mentions (comment_id, user_id) SELECT ${id}::uuid, u.id FROM users u WHERE ${sql.in("id", input.mentions)}`
+      yield* sql`INSERT INTO mentions (comment_id, user_id) SELECT ${id}::uuid, u.id FROM users u
+        WHERE ${sql.in("id", input.mentions)} AND u.id IN ${audienceOf(sql, drawingId)}`
     }
   })
 
@@ -79,7 +81,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       const id = crypto.randomUUID()
       yield* sql.withTransaction(Effect.gen(function*() {
         yield* sql`INSERT INTO threads (id, drawing_id, element_id, x, y) VALUES (${id}, ${params.id}, ${payload.elementId}, ${payload.x}, ${payload.y})`
-        yield* write(id, payload)
+        yield* write(params.id, id, payload)
       }))
       yield* rooms.notify(params.id, "comments")
       yield* Effect.logDebug("Thread opened", user?.id ?? "guest")
@@ -91,7 +93,7 @@ export const CommentsHandlers = HttpApiBuilder.group(Api, "comments", Effect.fn(
       const count = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM comments WHERE thread_id = ${params.thread}`
       if ((count[0]?.n ?? 0) >= MAX_REPLIES) return yield* new Invalid({ message: says("This thread is too long: open another one") })
       yield* sql.withTransaction(Effect.gen(function*() {
-        yield* write(params.thread, payload)
+        yield* write(params.id, params.thread, payload)
         // An answer reopens the discussion.
         yield* sql`UPDATE threads SET resolved_at = NULL, resolved_by = NULL WHERE id = ${params.thread}`
       }))

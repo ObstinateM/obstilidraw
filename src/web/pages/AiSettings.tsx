@@ -82,8 +82,8 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
 }
 
 const TEXTS: Record<Scope, readonly [title: string, text: string]> = {
-  instance: [t("For the whole team"), t("Used by people who have not added a key of their own.")],
-  mine: [t("Only for you"), t("Your key comes before the one of the team.")]
+  instance: [t("For the whole instance"), t("Used by people who have not added a key of their own.")],
+  mine: [t("Only for you"), t("Your key comes before the one of the instance.")]
 }
 
 const Scoped = ({ scope }: { readonly scope: Scope }) => {

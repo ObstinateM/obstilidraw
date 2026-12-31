@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg"
 import { Context, Effect, Layer } from "effect"
 import { CurrentCaller, Forbidden, NotFound, Unauthorized } from "../shared/Api.ts"
-import { type Access as Level, allows, type Role, strongest } from "../shared/Domain.ts"
+import { type Access as Level, allows, strongest } from "../shared/Domain.ts"
 import { says } from "../shared/messages.ts"
 import { DbLayer } from "./Db.ts"
 
@@ -16,13 +16,53 @@ export interface DrawingAccess {
   readonly viaLink: boolean
 }
 
+/** The rights one row gives, before any link: its owner, then the workspace, then the drawing by itself. */
+export interface Rights {
+  readonly ownerId: string
+  readonly inWorkspace: Level | null
+  readonly onDrawing: Level | null
+}
+export const levelOf = (rights: Rights, userId: string, key: { readonly write: boolean } | null): Level | null =>
+  cap(key, strongest(rights.ownerId === userId ? "manage" : null, rights.inWorkspace, rights.onDrawing))
+
+/** For lists, which read the rights of many drawings at once: `d` is the drawing and `c` its collection. */
+export const rightsOn = (sql: PgClient.PgClient, userId: string | null) => ({
+  columns: sql`c.owner_id, wm.access AS in_workspace, dm.access AS on_drawing`,
+  joins: sql`LEFT JOIN workspace_members wm ON wm.owner_id = c.owner_id AND wm.user_id = ${userId}
+    LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = ${userId}`,
+  visible: sql`(c.owner_id = ${userId} OR wm.access IS NOT NULL OR dm.access IS NOT NULL)`
+})
+
+/**
+ * The people this person has something in common with: a workspace or a drawing.
+ * Nobody else on the instance is ever named to them.
+ */
+export const circleOf = (sql: PgClient.PgClient, userId: string) =>
+  sql`(WITH mine AS (
+      SELECT ${userId}::uuid AS owner_id UNION SELECT owner_id FROM workspace_members WHERE user_id = ${userId}
+    ), shown AS (
+      SELECT d.id, c.owner_id FROM drawings d JOIN collections c ON c.id = d.collection_id
+      WHERE d.deleted_at IS NULL AND (c.owner_id IN (SELECT owner_id FROM mine)
+        OR EXISTS (SELECT 1 FROM drawing_members m WHERE m.drawing_id = d.id AND m.user_id = ${userId}))
+    ), places AS (SELECT owner_id FROM mine UNION SELECT owner_id FROM shown)
+    SELECT owner_id FROM places
+    UNION SELECT user_id FROM workspace_members WHERE owner_id IN (SELECT owner_id FROM places)
+    UNION SELECT user_id FROM drawing_members WHERE drawing_id IN (SELECT id FROM shown))`
+
+/** The people who may open a drawing without its link. */
+export const audienceOf = (sql: PgClient.PgClient, drawingId: string) =>
+  sql`(SELECT c.owner_id FROM drawings d JOIN collections c ON c.id = d.collection_id WHERE d.id = ${drawingId}
+    UNION SELECT w.user_id FROM drawings d JOIN collections c ON c.id = d.collection_id
+      JOIN workspace_members w ON w.owner_id = c.owner_id WHERE d.id = ${drawingId}
+    UNION SELECT user_id FROM drawing_members WHERE drawing_id = ${drawingId})`
+
 /**
  * The only place that decides who may do what.
  *
- * A reader of the instance never gets more than commenting, whatever the
- * collection says. Admins manage every team collection, but never see the
- * drafts of somebody else. A drawing in the trash is only reachable by the
- * people who may edit it.
+ * Every person has one workspace, named after their own id. They manage
+ * everything in it. Others come in by invitation: to the whole workspace, drafts
+ * included, or to one drawing. Admins run the instance and see nothing more than
+ * anybody else. A drawing in the trash is only reachable by those who may edit it.
  *
  * The caller is a request service on purpose.
  * @effect-expect-leaking CurrentCaller
@@ -30,6 +70,8 @@ export interface DrawingAccess {
 export class Access extends Context.Service<Access, {
   drawing(id: string, need: Level): Effect.Effect<DrawingAccess, NotFound | Forbidden | Unauthorized, CurrentCaller>
   collection(id: string, need: Level): Effect.Effect<Level, NotFound | Forbidden | Unauthorized, CurrentCaller>
+  /** `ownerId` is the person whose workspace it is. */
+  workspace(ownerId: string, need: Level): Effect.Effect<Level, NotFound | Forbidden, CurrentCaller>
 }>()("obstilidraw/Access") {
   static readonly layer = Layer.effect(
     Access,
@@ -40,14 +82,10 @@ export class Access extends Context.Service<Access, {
         const { key, user } = yield* CurrentCaller
         if (user === null) return null
         if (key !== null && key.collectionId !== null && key.collectionId !== id) return null
-        const rows = yield* sql<{ personalOf: string | null; teamAccess: "read" | "edit" | null; access: Level | null }>`
-          SELECT c.personal_of, c.team_access, m.access FROM collections c
-          LEFT JOIN collection_members m ON m.collection_id = c.id AND m.user_id = ${user.id}
+        const rows = yield* sql<Rights>`SELECT c.owner_id, w.access AS in_workspace, NULL AS on_drawing FROM collections c
+          LEFT JOIN workspace_members w ON w.owner_id = c.owner_id AND w.user_id = ${user.id}
           WHERE c.id = ${id}`
-        const row = rows[0]
-        if (row === undefined) return null
-        if (row.personalOf !== null) return cap(user.role, key, row.personalOf === user.id ? "manage" : null)
-        return cap(user.role, key, speak(strongest(user.role === "admin" ? "manage" : null, row.teamAccess, row.access)))
+        return rows[0] === undefined ? null : levelOf(rows[0], user.id, key)
       })
 
       const drawing = Effect.fn("Access.drawing")(function*(id: string, need: Level) {
@@ -74,7 +112,7 @@ export class Access extends Context.Service<Access, {
         const scoped = key !== null && key.collectionId !== null && key.collectionId !== row.collectionId
         const own = strongest(
           yield* inCollection(row.collectionId),
-          user === null || scoped ? null : cap(user.role, key, row.member)
+          user === null || scoped ? null : cap(key, row.member)
         )
         const unlocked = row.linkId !== null && link !== null &&
           (row.passwordHash === null || link.unlocked(row.linkId, row.passwordHash))
@@ -99,16 +137,22 @@ export class Access extends Context.Service<Access, {
         return access
       }, Effect.catchTag("SqlError", Effect.die))
 
-      return Access.of({ drawing, collection })
+      const workspace = Effect.fn("Access.workspace")(function*(ownerId: string, need: Level) {
+        const { key, user } = yield* CurrentCaller
+        const rows = user === null || (key !== null && key.collectionId !== null) ? [] : yield* sql<Rights>`
+          SELECT u.id AS owner_id, w.access AS in_workspace, NULL AS on_drawing FROM users u
+          LEFT JOIN workspace_members w ON w.owner_id = u.id AND w.user_id = ${user.id} WHERE u.id = ${ownerId}`
+        const access = user === null || rows[0] === undefined ? null : levelOf(rows[0], user.id, key)
+        if (access === null) return yield* new NotFound({ message: says("This workspace does not exist or is not open to you") })
+        if (!allows(access, need)) return yield* new Forbidden({ message: says("Your rights on this workspace do not allow this") })
+        return access
+      }, Effect.catchTag("SqlError", Effect.die))
+
+      return Access.of({ drawing, collection, workspace })
     })
   ).pipe(Layer.provide(DbLayer))
 }
 
-/** Being in a collection is enough to comment: looking without a word is for links and single drawings. */
-const speak = (access: Level | null): Level | null => (access === "read" ? "comment" : access)
-
-const cap = (role: Role, key: { readonly write: boolean } | null, access: Level | null): Level | null => {
-  if (access === null) return null
-  if (key !== null && !key.write) return "read"
-  return role === "read" && allows(access, "edit") ? "comment" : access
-}
+/** A key that only reads never does more. */
+const cap = (key: { readonly write: boolean } | null, access: Level | null): Level | null =>
+  access !== null && key !== null && !key.write ? "read" : access

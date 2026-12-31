@@ -70,7 +70,7 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
       [`/c/${me.personalCollectionId}`, () => expect(page.getByText("Immobile").first()).toBeVisible()],
       ["/shapes", heading("Formes")],
       ["/trash", heading("Corbeille")],
-      ["/team", () => expect(page.getByText("alice@example.com").first()).toBeVisible()],
+      ["/accounts", () => expect(page.getByText("alice@example.com").first()).toBeVisible()],
       ["/settings", heading(/sauvegarde/i)],
       ["/settings/api", heading("API et MCP")],
       [`/d/${id}`, () => expect(page.getByText("Enregistré", { exact: true })).toBeAttached()]

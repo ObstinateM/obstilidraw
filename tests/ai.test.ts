@@ -27,7 +27,7 @@ const Config = Layer.effect(AppConfig, Effect.gen(function*() {
     passwords: false,
   oidc: {
       issuer: "http://127.0.0.1:1/", clientId: "obstilidraw", clientSecret: Redacted.make("x"), label: "SSO", scopes: "openid", groupsClaim: "groups",
-      adminGroup: "", editorGroup: "", readerGroup: "", open: false, defaultRole: "edit", trustEmail: false
+      adminGroup: "", memberGroups: [], open: false, trustEmail: false
     }
   })
 })).pipe(Layer.provide(NodeServices.layer), Layer.orDie)
@@ -74,7 +74,7 @@ const provider = Effect.fnUntraced(function*(replies: ReadonlyArray<string | { r
   return { seen, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
 })
 
-const person = Effect.fnUntraced(function*(role: Role = "edit") {
+const person = Effect.fnUntraced(function*(role: Role = "member") {
   const identity = yield* Identity
   const user = yield* identity.createUser({ subject: null, email: `${crypto.randomUUID()}@example.test`, name: "Test", role })
   const cookie = `${SESSION_COOKIE}=${yield* identity.openSession(user.id)}`
@@ -234,23 +234,22 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Ai", (it) => {
   it.effect("shows settings to the right people, and the key to nobody", () =>
     Effect.gen(function*() {
       const admin = yield* person("admin")
-      const editor = yield* person("edit")
-      const reader = yield* person("read")
+      const member = yield* person("member")
+      const other = yield* person("member")
       const input = { provider: "anthropic", model: "claude-test", baseUrl: "", key: KEY }
-      assert.strictEqual((yield* editor.call("/settings/instance", "PUT", input)).status, 403)
-      assert.strictEqual((yield* editor.call("/settings/instance")).status, 403)
+      assert.strictEqual((yield* member.call("/settings/instance", "PUT", input)).status, 403)
+      assert.strictEqual((yield* member.call("/settings/instance")).status, 403)
       assert.strictEqual((yield* admin.call("/settings/instance", "PUT", { ...input, key: undefined })).status, 422)
       assert.isBelow((yield* admin.call("/settings/instance", "PUT", input)).status, 300)
       // Without a key in the request, the saved one stays.
       assert.isBelow((yield* admin.call("/settings/instance", "PUT", { ...input, key: undefined, model: "other" })).status, 300)
       const shown = yield* admin.call("/settings/instance")
       assert.deepStrictEqual(shown.body, { provider: "anthropic", model: "other", baseUrl: "", hasKey: true })
-      assert.isBelow((yield* editor.call("/settings/mine", "PUT", input)).status, 300)
-      const mine = yield* editor.call("/settings/mine")
+      assert.isBelow((yield* member.call("/settings/mine", "PUT", input)).status, 300)
+      const mine = yield* member.call("/settings/mine")
       assert.isTrue(mine.body.hasKey)
       assert.notInclude(mine.text + shown.text, KEY)
-      assert.isNull((yield* reader.call("/settings/mine")).body)
-      assert.strictEqual((yield* reader.call("/diagram", "POST", { prompt: "un client passe une commande", kind: "er" })).status, 403)
+      assert.isNull((yield* other.call("/settings/mine")).body)
       yield* admin.call("/settings/instance", "PUT", { ...input, key: null })
       assert.isNull((yield* admin.call("/settings/instance")).body)
     }))

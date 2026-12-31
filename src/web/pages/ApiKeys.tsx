@@ -7,7 +7,7 @@ import { named, quoted, rich, t } from "../i18n.ts"
 import { collections, refresh, useMe } from "../queries.ts"
 import { Ask, Bones, Button, Dialog, Field, Tag } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
-import { CopyButton, CopyField, PageHead, Problem, SelectField, Table } from "./parts.tsx"
+import { CopyButton, CopyField, PageHead, placeOf, Problem, SelectField, Table } from "./parts.tsx"
 import { SettingsFrame } from "./SettingsFrame.tsx"
 
 const snippet = (url: string, secret: string) =>
@@ -24,6 +24,7 @@ const NewKey = ({ onClose, onMade }: { readonly onClose: () => void; readonly on
   const [name, setName] = useState("")
   const [write, setWrite] = useState(false)
   const [collectionId, setCollectionId] = useState("")
+  const { user } = useMe()
   const all = useQuery(collections)
   const create = useChange(
     () => run(api.keys.create({ payload: { name: name.trim(), write, collectionId: collectionId === "" ? null : collectionId } })),
@@ -56,7 +57,7 @@ const NewKey = ({ onClose, onMade }: { readonly onClose: () => void; readonly on
           label={t("Scope")}
           hint={t("The key acts in your name: it can never do more than you.")}
           value={collectionId}
-          options={[["", t("All collections")], ...(all.data ?? []).map((c) => [c.id, named(c.name)] as const)]}
+          options={[["", t("All collections")], ...(all.data ?? []).map((c) => [c.id, placeOf(c, user.id)] as const)]}
           onPick={setCollectionId}
         />
         <div className="dialog-actions">
@@ -87,12 +88,11 @@ const Secret = ({ secret, onClose }: { readonly secret: string; readonly onClose
 }
 
 export const ApiKeysPage = () => {
-  const { instance, user } = useMe()
+  const { instance } = useMe()
   const all = useQuery({ queryKey: ["keys"], queryFn: () => run(api.keys.list()) })
   const [creating, setCreating] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
   const [doomed, setDoomed] = useState<ApiKey | null>(null)
-  const several = new Set((all.data ?? []).map((k) => k.owner)).size > 1
   return (
     <SettingsFrame>
       <PageHead title={t("API and MCP")} actions={<Button kind="primary" icon="plus" onClick={() => setCreating(true)}>{t("Create a key")}</Button>}>
@@ -109,7 +109,7 @@ export const ApiKeysPage = () => {
             cells: [
               <span key="name">
                 {k.name}
-                <span className="muted small key-prefix">{k.prefix}...{several && `, ${k.owner}`}</span>
+                <span className="muted small key-prefix">{k.prefix}...</span>
               </span>,
               k.write ? <Tag key="write" tone="warn">{t("Read and write")}</Tag> : <Tag key="read">{t("Read")}</Tag>,
               k.collectionName === null ? t("All collections") : named(k.collectionName),
@@ -150,12 +150,7 @@ export const ApiKeysPage = () => {
       {doomed !== null && (
         <Ask
           title={t("Revoke {title}?", { title: quoted(doomed.name) })}
-          text={
-            <>
-              {doomed.owner !== user.name && `${t("This key belongs to {name}.", { name: doomed.owner })} `}
-              {t("Whatever uses it loses access at once, and it cannot be restored.")}
-            </>
-          }
+          text={t("Whatever uses it loses access at once, and it cannot be restored.")}
           action={t("Revoke")}
           danger
           onDone={async () => {

@@ -23,8 +23,8 @@ beforeAll(async () => {
   bob = server.browser()
   chloe = server.browser()
   await alice.signIn("alice")
-  for (const [who, b, role] of [["bob", bob, "edit"], ["chloe", chloe, "read"]] as const) {
-    await ok(alice.call("POST", "/invites", { email: `${who}@example.com`, role }))
+  for (const [who, b] of [["bob", bob], ["chloe", chloe]] as const) {
+    await ok(alice.call("POST", "/invites", { email: `${who}@example.com`, role: "member" }))
     await b.signIn(who)
   }
 })
@@ -33,7 +33,7 @@ afterAll(() => server?.end())
 describe("signing in", () => {
   it("lets the first person in as admin and the others by invitation only", async () => {
     assert.strictEqual((await alice.call("GET", "/me")).body.user.role, "admin")
-    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "edit")
+    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "member")
     const david = server.browser()
     assert.include(await david.signIn("david"), "refused=invitation")
     assert.isNull((await david.call("GET", "/me")).body.user)
@@ -72,22 +72,13 @@ describe("who sees what", () => {
     assert.notInclude((await alice.call("GET", "/drawings")).body.map((d: { id: string }) => d.id), id)
     assert.isEmpty((await alice.call("GET", "/search?q=Brouillon")).body)
   })
-  it("applies the rights of a collection, capped by the role", async () => {
-    const c = (await ok(alice.call("POST", "/collections", { name: "Produit", teamAccess: "edit" }))).body as { id: string }
-    const id = await make(alice, "Commun", { collectionId: c.id })
-    assert.strictEqual((await bob.call("GET", `/drawings/${id}`)).body.access, "edit")
-    // Chloe is a reader of the instance.
-    assert.strictEqual((await chloe.call("GET", `/drawings/${id}`)).body.access, "comment")
-    assert.strictEqual(await status(chloe.call("PATCH", `/drawings/${id}`, { title: "Non" })), 403)
-    assert.strictEqual(await status(bob.call("PATCH", `/collections/${c.id}`, { teamAccess: null })), 403)
-    await ok(alice.call("PATCH", `/collections/${c.id}`, { teamAccess: null }))
-    assert.strictEqual(await status(bob.call("GET", `/drawings/${id}`)), 404)
-  })
   it("lets an editor share, but never above their own rights", async () => {
     const id = await make(alice, "Partage")
     const [a, b, c] = [await idOf(alice), await idOf(bob), await idOf(chloe)]
     await ok(alice.call("POST", `/drawings/${id}/members`, { email: "BOB@example.com", access: "edit" }))
-    await ok(bob.call("PUT", `/drawings/${id}/members/${c}`, { access: "read" }))
+    // An id is not enough to reach somebody never met; an address is.
+    assert.strictEqual(await status(bob.call("PUT", `/drawings/${id}/members/${c}`, { access: "read" })), 404)
+    await ok(bob.call("POST", `/drawings/${id}/members`, { email: "chloe@example.com", access: "read" }))
     assert.strictEqual(await status(bob.call("PUT", `/drawings/${id}/members/${b}`, { access: "manage" })), 403)
     await ok(alice.call("PUT", `/drawings/${id}/members/${c}`, { access: "manage" }))
     assert.strictEqual(await status(bob.call("PUT", `/drawings/${id}/members/${c}`, { access: "read" })), 403)
@@ -97,7 +88,7 @@ describe("who sees what", () => {
     assert.isString(a)
   })
   it("reserves the instance to admins", async () => {
-    for (const path of ["/invites", "/instance", "/ai/settings/instance", "/instance/backups"]) {
+    for (const path of ["/users", "/instance", "/ai/settings/instance", "/instance/backups"]) {
       assert.include([403, 404], await status(bob.call("GET", path)), path)
     }
     assert.strictEqual(await status(bob.call("POST", "/invites", { email: "x@example.com", role: "admin" })), 403)
@@ -168,10 +159,11 @@ describe("share links", () => {
 
 describe("the edges of a link", () => {
   it("gives a member no more than the link itself", async () => {
-    const c = (await ok(alice.call("POST", "/collections", { name: "Lecture", teamAccess: "read" }))).body as { id: string }
+    const c = (await ok(alice.call("POST", "/collections", { name: "Lecture" }))).body as { id: string }
     const id = await make(alice, "Emprunté", { collectionId: c.id, elements: [shape("a")] })
     const { token } = (await ok(alice.call("PUT", `/drawings/${id}/link`, link({ access: "edit" })))).body as { token: string }
     const me = await idOf(bob)
+    await ok(alice.call("POST", `/drawings/${id}/members`, { email: "bob@example.com", access: "comment" }))
     const via = { "x-obstilidraw-link": token }
     await ok(bob.call("PATCH", `/drawings/${id}/elements`, { elements: [shape("b")] }, via))
     const versions = (await ok(alice.call("GET", `/drawings/${id}/versions`))).body as Array<{ id: string }>
@@ -185,13 +177,15 @@ describe("the edges of a link", () => {
     const reader = await make(alice, "Vu par un lien")
     const open = (await ok(alice.call("PUT", `/drawings/${reader}/link`, link()))).body as { token: string }
     assert.strictEqual(await status(bob.call("GET", `/drawings/${reader}`, undefined, { "x-obstilidraw-link": open.token })), 200)
-    assert.strictEqual(await status(bob.call("GET", `/drawings/${reader}/versions`, undefined, { "x-obstilidraw-link": open.token })), 403)
+    for (const more of ["versions", "members"]) {
+      assert.strictEqual(await status(bob.call("GET", `/drawings/${reader}/${more}`, undefined, { "x-obstilidraw-link": open.token })), 403, more)
+    }
   })
 })
 
 describe("API keys", () => {
   it("never do more than they say", async () => {
-    const c = (await ok(alice.call("POST", "/collections", { name: "Script", teamAccess: null }))).body as { id: string }
+    const c = (await ok(alice.call("POST", "/collections", { name: "Script" }))).body as { id: string }
     const inside = await make(alice, "Dedans", { collectionId: c.id })
     const outside = await make(alice, "Dehors")
     const made = await ok(alice.call("POST", "/keys", { name: "lecture", write: false, collectionId: c.id }))
@@ -200,7 +194,7 @@ describe("API keys", () => {
     assert.strictEqual(await status(script.call("GET", `/drawings/${inside}`)), 200)
     assert.strictEqual(await status(script.call("GET", `/drawings/${outside}`)), 404)
     assert.strictEqual(await status(script.call("PATCH", `/drawings/${inside}`, { title: "Non" })), 403)
-    const hidden = (await ok(alice.call("POST", "/collections", { name: "Cachée", teamAccess: null }))).body as { id: string }
+    const hidden = (await ok(alice.call("POST", "/collections", { name: "Cachée" }))).body as { id: string }
     await make(alice, "Confidentiel", { collectionId: hidden.id })
     assert.isEmpty((await script.call("GET", "/search?q=confidentiel")).body)
     assert.strictEqual(await status(script.call("GET", `/search?q=confidentiel&collectionId=${hidden.id}`)), 404)
@@ -285,7 +279,7 @@ describe("limits", () => {
 
 describe("the identity provider", () => {
   it("does not open an account on an address nobody checked", async () => {
-    await ok(alice.call("POST", "/invites", { email: "david@example.com", role: "edit" }))
+    await ok(alice.call("POST", "/invites", { email: "david@example.com", role: "member" }))
     claims.david = { email_verified: false }
     const david = server.browser()
     assert.include(await david.signIn("david"), "refused=unverified")
@@ -314,11 +308,12 @@ describe("the identity provider", () => {
     assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "admin")
     claims.bob = { groups: [] }
     await bob.signIn("bob")
-    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "read")
+    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "member")
     // A role given by hand stays.
-    await ok(alice.call("PATCH", `/users/${await idOf(bob)}`, { role: "edit" }))
+    await ok(alice.call("PATCH", `/users/${await idOf(bob)}`, { role: "admin" }))
     await bob.signIn("bob")
-    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "edit")
+    assert.strictEqual((await bob.call("GET", "/me")).body.user.role, "admin")
+    await ok(alice.call("PATCH", `/users/${await idOf(bob)}`, { role: "member" }))
     delete claims.bob
   })
 })

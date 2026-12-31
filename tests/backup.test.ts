@@ -33,7 +33,7 @@ const Config = Layer.effect(AppConfig, Effect.gen(function*() {
     passwords: false,
   oidc: {
       issuer: "http://127.0.0.1:1/", clientId: "obstilidraw", clientSecret: Redacted.make("x"), label: "SSO", scopes: "openid", groupsClaim: "groups",
-      adminGroup: "", editorGroup: "", readerGroup: "", open: false, defaultRole: "edit", trustEmail: false
+      adminGroup: "", memberGroups: [], open: false, trustEmail: false
     }
   })
 })).pipe(Layer.provide(NodeServices.layer), Layer.orDie)
@@ -107,7 +107,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       yield* a.as(drawings.putElements(made.id, [element("two", { isDeleted: true, version: 9 })]))
       yield* a.as(drawings.update(made.id, { title: "Changé" }))
       yield* storage.remove(saved!.key)
-      yield* sql`UPDATE users SET role = 'read' WHERE id = ${a.user.id}`
+      yield* sql`UPDATE users SET role = 'member' WHERE id = ${a.user.id}`
       yield* sql`UPDATE users SET role = 'admin' WHERE id = ${a.user.id}`
 
       const response = yield* a.call("/instance/restore", "POST", { key: backup.key })
@@ -138,6 +138,57 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       assert.isTrue(response.ok)
       assert.strictEqual((yield* c.call("/instance")).status, 200)
       yield* c.as((yield* Drawings).create({ title: "Toujours là" }))
+    }))
+
+  it.effect("takes a backup made when collections belonged to a team", () =>
+    Effect.gen(function*() {
+      const sql = yield* PgClient.PgClient
+      const backups = yield* Backups
+      const storage = yield* Storage
+      const drawings = yield* Drawings
+      const a = yield* person("Ancienne")
+      const b = yield* person("Lecteur", "member")
+      const team = crypto.randomUUID()
+      yield* sql`INSERT INTO collections (id, name, owner_id, created_by) VALUES (${team}, 'Équipe', ${a.user.id}, ${a.user.id})`
+      const made = yield* a.as(drawings.create({ title: "Commun", collectionId: team }))
+      const whole = unzipSync(yield* backups.read((yield* backups.create).key))
+      const manifest = JSON.parse(new TextDecoder().decode(whole["manifest.json"]))
+      const rows = (name: string) => new TextDecoder().decode(whole[`tables/${name}.jsonl`]).split("\n").filter((l) => l !== "").map((l) => JSON.parse(l))
+      const { "tables/workspace_members.jsonl": _, ...rest } = whole
+      const lines = (all: ReadonlyArray<object>) => strToU8(all.map((r) => `${JSON.stringify(r)}\n`).join(""))
+      const old = {
+        ...rest,
+        "tables/users.jsonl": lines(rows("users").map((u) => ({ ...u, role: u.id === b.user.id ? "read" : u.role === "member" ? "edit" : u.role }))),
+        "tables/collections.jsonl": lines(rows("collections").map(({ owner_id: _, ...c }) => ({ ...c, team_access: null }))),
+        "tables/collection_members.jsonl": lines([{ collection_id: team, user_id: b.user.id, access: "edit" }]),
+        "manifest.json": strToU8(JSON.stringify({
+          ...manifest,
+          schema: 3,
+          tables: [
+            { name: "collection_members", columns: ["collection_id", "user_id", "access"], rows: 1 },
+            ...manifest.tables.filter((t: { name: string }) => t.name !== "workspace_members").map((t: { name: string; columns: Array<string> }) =>
+              t.name === "collections" ? { ...t, columns: [...t.columns.filter((c) => c !== "owner_id"), "team_access"] }
+                : t.name === "invites" ? { ...t, columns: [...t.columns.filter((c) => c !== "workspace_id"), "collection_id"] } : t)
+          ]
+        }))
+      }
+      const key = "backups/2020-01-02T00-00-00-000Z.zip"
+      yield* storage.put(key, zipSync(old), "application/zip")
+      const answer = yield* a.call("/instance/restore", "POST", { key })
+      assert.isTrue(answer.ok, yield* Effect.promise(() => answer.text()))
+      yield* storage.remove(key)
+
+      const owners = yield* sql<{ ownerId: string }>`SELECT owner_id FROM collections WHERE id = ${team}`
+      assert.strictEqual(owners[0]?.ownerId, a.user.id)
+      const seen = yield* b.as(drawings.get(made.id))
+      assert.deepInclude(seen, { title: "Commun", access: "comment", workspace: null })
+      // The database is the same as before: the next backup and the next restore work.
+      const next = yield* backups.create
+      assert.isTrue((yield* a.call("/instance/restore", "POST", { key: next.key })).ok)
+      assert.strictEqual((yield* b.as(drawings.get(made.id))).access, "comment")
+      const left = yield* sql`SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND column_name IN ('team_access')
+        UNION ALL SELECT 1 FROM information_schema.tables WHERE table_name = 'collection_members'`
+      assert.lengthOf(left, 0)
     }))
 
   it.effect("touches nothing when the archive is not whole", () =>
@@ -190,7 +241,7 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
   it.effect("is for admins only, and downloads nothing but backups", () =>
     Effect.gen(function*() {
       const a = yield* person("Admin")
-      const e = yield* person("Éditeur", "edit")
+      const e = yield* person("Membre", "member")
       const { key } = yield* (yield* Backups).create
       const url = (k: string) => `/instance/backups/file?key=${encodeURIComponent(k)}`
       const file = yield* a.call(url(key))

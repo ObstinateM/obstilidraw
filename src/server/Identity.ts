@@ -100,7 +100,8 @@ export class Identity extends Context.Service<Identity, {
         const rows = yield* sql<UserRow>`
           INSERT INTO users (id, subject, email, name, color, role)
           VALUES (${id}, ${input.subject}, ${input.email}, ${input.name}, ${colorFor(id)}, ${input.role}) RETURNING *`
-        yield* sql`INSERT INTO collections (id, name, personal_of, created_by) VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id})`
+        yield* sql`INSERT INTO collections (id, name, personal_of, owner_id, created_by)
+          VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id}, ${id})`
         return toUser(rows[0]!)
       }, sql.withTransaction, Effect.orDie)
 
@@ -137,6 +138,13 @@ export const requireUser = Effect.fnUntraced(function*(need: "read" | "write" = 
     return yield* new Forbidden({ message: says("This key can only read") })
   }
   return caller.user
+})
+
+/** Who gets in is decided by people in person: a leaked key must not open the door to others. */
+export const requireInPerson = Effect.gen(function*() {
+  const user = yield* requireUser()
+  if ((yield* CurrentCaller).key !== null) return yield* new Forbidden({ message: says("A key cannot manage people") })
+  return user
 })
 
 /** An admin, in person: a key never manages the instance. */

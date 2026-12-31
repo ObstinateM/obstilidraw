@@ -10,7 +10,7 @@ import { collections, refresh, useMe } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Ask, Avatars, Button, Dialog, Menu, type MenuItem, Tag, useSay } from "../ui.tsx"
 import { editLists, LISTS, titleOf, useChange, useMoveDrawing } from "./actions.tsx"
-import { downloadAs, isWaiting, useSmall } from "./parts.tsx"
+import { downloadAs, isWaiting, placeOf, useSmall } from "./parts.tsx"
 import { Preview } from "./Preview.tsx"
 
 export const DRAWING_TYPE = "application/x-obstilidraw-drawing"
@@ -58,9 +58,12 @@ export const CardBones = ({ count = 8 }: { readonly count?: number }) => (
 )
 
 const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly onClose: () => void }) => {
+  const { user } = useMe()
   const all = useQuery(collections)
   const move = useMoveDrawing()
-  const open = (all.data ?? []).filter((c) => c.id !== drawing.collectionId && allows(c.access, "edit"))
+  // Only its owner may give a drawing to another workspace.
+  const open = (all.data ?? []).filter((c) =>
+    c.id !== drawing.collectionId && allows(c.access, "edit") && (drawing.owner.id === user.id || c.owner.id === drawing.owner.id))
   const [to, setTo] = useState<Collection | null>(null)
   return (
     <Dialog title={t("Move {title}", { title: titleOf(drawing) })} onClose={onClose}>
@@ -78,12 +81,14 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
               {open.map((c) => (
                 <label key={c.id}>
                   <input type="radio" name="collection" checked={to?.id === c.id} onChange={() => setTo(c)} />
-                  <span>{named(c.name)}</span>
+                  <span>{placeOf(c, user.id)}</span>
                 </label>
               ))}
             </fieldset>
           )}
-        <p className="muted small">{t("Who can open the drawing changes with the collection.")}</p>
+        {to !== null && to.owner.id !== drawing.owner.id && (
+          <p className="muted">{t("The drawing will belong to {name}, and to the people of that workspace.", { name: to.owner.name })}</p>
+        )}
         <div className="dialog-actions">
           <Button onClick={onClose}>{t("Cancel")}</Button>
           <Button type="submit" kind="primary" busy={move.isPending} disabled={to === null}>{t("Move")}</Button>
@@ -139,7 +144,7 @@ export const DrawingCard = ({ drawing, local, under }: {
   const say = useSay()
   const small = useSmall()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<"rename" | "move" | "export" | "forget" | null>(null)
+  const [dialog, setDialog] = useState<"rename" | "move" | "export" | "forget" | "leave" | null>(null)
   const close = () => setDialog(null)
   const params = { id: drawing.id }
 
@@ -155,14 +160,17 @@ export const DrawingCard = ({ drawing, local, under }: {
 
   const onlyHere = local?.isNew === true
   const edits = allows(drawing.access, "edit")
+  const moves = allows(drawing.workspace, "edit")
+  const tidies = moves || allows(drawing.access, "manage")
   const items: ReadonlyArray<MenuItem> = onlyHere
     ? [{ label: t("Delete from this device"), icon: "trash", danger: true, onPick: () => setDialog("forget") }]
     : [
       ...(edits ? [{ label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") } as const] : []),
-      ...(user.role !== "read" ? [{ label: t("Duplicate"), icon: "copy", onPick: () => copy.mutate() } as const] : []),
-      ...(edits ? [{ label: t("Move"), icon: "move", onPick: () => setDialog("move") } as const] : []),
+      { label: t("Duplicate"), icon: "copy", onPick: () => copy.mutate() },
+      ...(moves ? [{ label: t("Move"), icon: "move", onPick: () => setDialog("move") } as const] : []),
       { label: t("Export"), icon: "dl", onPick: () => setDialog("export") },
-      ...(edits ? [{ label: t("Move to trash"), icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : [])
+      ...(tidies ? [{ label: t("Move to trash"), icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : []),
+      ...(drawing.workspace === null ? [{ label: t("Leave this drawing"), icon: "out", danger: true, onPick: () => setDialog("leave") } as const] : [])
     ]
 
   const live = drawing.live.length > 0
@@ -177,7 +185,7 @@ export const DrawingCard = ({ drawing, local, under }: {
     <article
       className={`card ${copy.isPending ? "busy" : ""}`}
       style={{ viewTransitionName: `card-${drawing.id}` }}
-      draggable={edits && !onlyHere}
+      draggable={moves && !onlyHere}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAWING_TYPE, drawing.id)
         e.dataTransfer.effectAllowed = "move"
@@ -211,6 +219,19 @@ export const DrawingCard = ({ drawing, local, under }: {
       )}
       {dialog === "move" && <Move drawing={drawing} onClose={close} />}
       {dialog === "export" && <Export drawing={drawing} onClose={close} />}
+      {dialog === "leave" && (
+        <Ask
+          title={t("Leave {title}?", { title: titleOf(drawing) })}
+          text={t("It will no longer be in your lists. {name} can invite you again.", { name: drawing.owner.name })}
+          action={t("Leave")}
+          danger
+          onDone={async () => {
+            await run(api.sharing.removeMember({ params: { ...params, user: user.id } }))
+            await refresh(...LISTS)
+          }}
+          onClose={close}
+        />
+      )}
       {dialog === "forget" && (
         <Ask
           title={t("Delete {title}?", { title: titleOf(drawing) })}

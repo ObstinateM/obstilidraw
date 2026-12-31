@@ -62,19 +62,17 @@ const ChangePassword = ({ onClose }: { readonly onClose: () => void }) => {
 }
 
 const DataLines = () => {
-  const { hasPassword, user } = useMe()
+  const { hasPassword } = useMe()
   const [changing, setChanging] = useState(false)
   const importing = useImport()
   return (
     <>
-      {user.role !== "read" && (
-        <Line
-          title={t("Import drawings")}
-          action={<Button icon="plus" busy={importing.busy} onClick={importing.pick}>{t("Choose files")}</Button>}
-        >
-          {t(".excalidraw files or a .zip archive. Folders become collections, single files go to your drafts.")}
-        </Line>
-      )}
+      <Line
+        title={t("Import drawings")}
+        action={<Button icon="plus" busy={importing.busy} onClick={importing.pick}>{t("Choose files")}</Button>}
+      >
+        {t(".excalidraw files or a .zip archive. Folders become collections, single files go to your drafts.")}
+      </Line>
       <Line title={t("Export everything")} action={<FileLink href={urlOf("/export.zip")} icon="dl">{t("Download the archive")}</FileLink>}>
         {t("A .zip archive: one .excalidraw file for each drawing you can open, with the images.")}
       </Line>
@@ -97,7 +95,7 @@ const Restore = ({ backups, onClose }: { readonly backups: ReadonlyArray<Backup>
       <Ask
         title={t("Replace everything with this backup?")}
         text={rich(
-          "Drawings, comments, accounts and settings go back to how they were: {when}. Everything done since goes away, for the whole team. A backup of the current state is made just before.",
+          "Drawings, comments, accounts and settings go back to how they were: {when}. Everything done since goes away, for everybody. A backup of the current state is made just before.",
           { when: <strong>{instant(chosen.createdAt)}</strong> }
         )}
         field={t("Type {word} to confirm", { word: CONFIRM })}
@@ -206,7 +204,7 @@ const Instance = () => {
             host: hostOf(s.issuer),
             names: <Codes names={["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]} />
           })}{" "}
-        {rich("To give roles from groups: {names}.", { names: <Codes names={["OIDC_ADMIN_GROUP", "OIDC_EDITOR_GROUP", "OIDC_READER_GROUP"]} /> })}
+        {rich("To give roles from groups: {names}.", { names: <Codes names={["OIDC_ADMIN_GROUP", "OIDC_MEMBER_GROUP"]} /> })}
       </Line>
       <Line title={t("Image storage")} action={<Button busy={test.isPending} onClick={() => test.mutate()}>{t("Test")}</Button>}>
         {rich("{storage}. Set when the server starts, with {dir} for a folder, or {bucket} and {endpoint} for S3-compatible storage.", {

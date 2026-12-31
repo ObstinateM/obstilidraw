@@ -92,6 +92,9 @@ textarea.input { padding: var(--s2) var(--s3); resize: vertical; line-height: 1.
 .segments button[aria-pressed="true"] { background: var(--island); box-shadow: var(--shadow); }
 .copy-line { display: flex; align-items: flex-end; gap: var(--s2); }
 .copy-line .btn { min-height: var(--control-l); flex: none; }
+.dialog form.invite-line { flex-flow: row wrap; padding: 0; }
+.invite-line .field { flex: 1 1 150px; }
+.dialog .invite-line .select { flex: none; height: var(--control-l); }
 
 /* Small marks */
 .tag { display: inline-flex; align-items: center; gap: var(--s1); padding: var(--s0) var(--s2); border-radius: var(--radius-s); font-size: var(--text-1); font-weight: 600; white-space: nowrap; }

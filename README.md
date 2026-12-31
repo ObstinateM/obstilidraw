@@ -4,7 +4,7 @@
 
 **A self-hosted alternative to Excalidraw Plus.**
 
-The open source [Excalidraw](https://github.com/excalidraw/excalidraw) editor, with everything a team needs around it:
+The open source [Excalidraw](https://github.com/excalidraw/excalidraw) editor, with what drawing with other people needs around it:
 accounts, folders, live collaboration, sharing, comments, version history, presentations and an AI assistant. On your own server, with your own data.
 
 [Install](#install) · [Features](#features) · [Settings](#settings) · [API and MCP](#api-and-mcp)
@@ -25,7 +25,7 @@ docker compose up -d
 
 Open <http://localhost:3000> and create your account. **The first account is the admin**, so do it right away if other people can reach the server.
 
-Then invite people from the page Team: you get a link to send them, and they choose their own password.
+Everybody has their own workspace. Invite people to all of yours with the button next to My workspace, or to one drawing with its Share button: you get a link to send them, and they choose their own password.
 
 **Opening it from another device?** Tell it the address people type, in a `.env` file next to `docker-compose.yml`, then run `docker compose up -d` again:
 
@@ -37,7 +37,7 @@ On the internet, put a reverse proxy with HTTPS in front (Caddy, Traefik, nginx.
 
 **Updating** is `docker compose pull && docker compose up -d`. The database is updated at startup.
 
-**Lost password?** An admin makes a new link in Team. If you are the only admin:
+**Lost password?** An admin makes a new link in Accounts. If you are the only admin:
 
 ```bash
 docker compose exec obstilidraw node src/server/reset-password.ts you@example.com
@@ -54,8 +54,8 @@ The interface is in English and in French. It follows the browser, and the menu 
 
 ### Organize
 
-- Collections for the team, private drafts that even admins cannot open, thumbnails.
-- Shape libraries, yours and the ones of the team, with `.excalidrawlib` import.
+- A workspace for each person, with collections, drafts and thumbnails. Nobody else sees it until they are invited, admins included.
+- Shape libraries, yours and the ones of the workspaces you are invited to, with `.excalidrawlib` import.
 - Search in titles, in the text inside drawings and in comments.
 - Trash kept for 30 days.
 - Import `.excalidraw` files or a whole `.zip`, export everything the same way. Nothing locks you in.
@@ -70,7 +70,8 @@ The interface is in English and in French. It follows the browser, and the menu 
 
 ### Share
 
-- Rights per person, per drawing and per collection. Three roles: read, edit, admin.
+- Invite somebody to your whole workspace or to a single drawing, to view, comment or edit.
+- Admins manage accounts, backups and settings, not the drawings of others.
 - Public links to read, comment or edit without an account, with an optional password and expiry date, and an embed for your own pages.
 
 ![The sharing dialog](docs/share.png)
@@ -137,8 +138,7 @@ Choose before you start: files are not moved from one to the other.
 | `PASSWORD_LOGIN` | `false` with single sign-on | `true` keeps accounts with a password next to it |
 | `OIDC_LABEL` | `Continue with SSO` | Text of the button. `Continue with <name>` is translated |
 | `OIDC_OPEN` | `false` | Let in anybody the provider accepts, without an invitation |
-| `OIDC_DEFAULT_ROLE` | `edit` | Their role: `edit` or `read` |
-| `OIDC_ADMIN_GROUP`, `OIDC_EDITOR_GROUP`, `OIDC_READER_GROUP` | none | Members get in with this role, without an invitation |
+| `OIDC_ADMIN_GROUP`, `OIDC_MEMBER_GROUP` | none | People of these groups get in without an invitation, as admins or members |
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim that lists the groups of a person |
 | `OIDC_SCOPES` | `openid email profile` | |
 | `OIDC_TRUST_EMAIL` | `false` | Accept addresses the provider does not mark as verified (`email_verified`). Needed with authentik 2025.10 and later. Set it only when people cannot choose their address by themselves |

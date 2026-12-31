@@ -2,12 +2,12 @@ import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, Invalid, NotFound } from "../../shared/Api.ts"
-import { type Access as Level, allows, type Member, type Person, type ShareLink, strongest } from "../../shared/Domain.ts"
+import { type Access as Level, allows, type Member, type Person, type ShareLink } from "../../shared/Domain.ts"
 import { says } from "../../shared/messages.ts"
-import { Access } from "../Access.ts"
+import { Access, audienceOf, circleOf, levelOf, type Rights } from "../Access.ts"
 import { hashPassword, token } from "../Crypto.ts"
 import { DbLayer } from "../Db.ts"
-import { requireUser } from "../Identity.ts"
+import { requireInPerson, requireUser } from "../Identity.ts"
 import { Invites } from "../Invites.ts"
 import { Rooms } from "../Rooms.ts"
 
@@ -30,11 +30,11 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
     id: r.id, token: r.token, access: r.access, guestComments: r.guestComments, hasPassword: r.passwordHash !== null, expiresAt: r.expiresAt
   })
 
-  /** Sharing is for people of the instance: an edit link does not let a guest open the door wider. */
+  /** Sharing is for people who were invited: an edit link does not let a guest open the door wider. */
   const mayShare = Effect.fnUntraced(function*(id: string) {
     const user = yield* requireUser("write")
     const at = yield* access.drawing(id, "edit")
-    if (at.viaLink) return yield* new Forbidden({ message: says("Ask someone in the team to share this drawing") })
+    if (at.viaLink) return yield* new Forbidden({ message: says("Ask its owner to share this drawing") })
     return { user, at }
   })
 
@@ -49,54 +49,47 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
   return handlers.handleAll({
     members: Effect.fn(function*({ params }) {
       yield* requireUser()
-      yield* access.drawing(params.id, "read")
-      const rows = yield* sql<Person & {
-        email: string; role: string; own: Level | null; inCollection: Level | null; teamAccess: Level | null; personalOf: string | null
-      }>`
-        SELECT u.id, u.name, u.color, u.email, u.role, dm.access AS own, cm.access AS in_collection, c.team_access, c.personal_of
-        FROM drawings d JOIN collections c ON c.id = d.collection_id CROSS JOIN users u
+      const at = yield* access.drawing(params.id, "read")
+      // Names and addresses are not for whoever found the link.
+      if (at.own === null) return yield* new Forbidden({ message: says("The public link does not allow this") })
+      const rows = yield* sql<Person & Rights & { email: string }>`
+        SELECT u.id, u.name, u.color, u.email, c.owner_id, w.access AS in_workspace, dm.access AS on_drawing
+        FROM drawings d JOIN collections c ON c.id = d.collection_id JOIN users u ON u.id IN ${audienceOf(sql, params.id)}
         LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = u.id
-        LEFT JOIN collection_members cm ON cm.collection_id = c.id AND cm.user_id = u.id
-        WHERE d.id = ${params.id} AND NOT u.disabled ORDER BY lower(u.name)`
-      return rows.flatMap((r): Array<Member> => {
-        const manages = r.personalOf === null ? r.role === "admin" : r.personalOf === r.id
-        const inherited = manages ? "manage" as const : r.personalOf === null ? strongest(r.inCollection, r.teamAccess) : null
-        const level = strongest(inherited, r.own)
-        if (level === null) return []
-        return [{
+        LEFT JOIN workspace_members w ON w.owner_id = c.owner_id AND w.user_id = u.id
+        WHERE d.id = ${params.id} AND NOT u.disabled ORDER BY u.id <> c.owner_id, lower(u.name)`
+      return rows.map((r): Member => {
+        const level = levelOf(r, r.id, null)!
+        return {
           user: { id: r.id, name: r.name, color: r.color },
           email: r.email,
           access: level,
-          inherited: r.own === null || (inherited !== null && allows(inherited, r.own))
-        }]
+          inherited: allows(levelOf({ ...r, onDrawing: null }, r.id, null), level)
+        }
       })
     }, Effect.catchTag("SqlError", Effect.die)),
     invite: Effect.fn(function*({ params, payload }) {
+      yield* requireInPerson
       const { at, user } = yield* mayShare(params.id)
-      const email = payload.email.trim().toLowerCase()
-      const known = yield* sql<{ id: string }>`SELECT id FROM users WHERE lower(email) = ${email} AND NOT disabled`
-      if (known[0] !== undefined) {
-        yield* mayTouch(params.id, known[0].id, at.access)
-        yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access) VALUES (${params.id}, ${known[0].id}, ${payload.access})
+      const known = yield* invites.known(payload.email)
+      if (known !== null) {
+        yield* mayTouch(params.id, known, at.access)
+        yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access) VALUES (${params.id}, ${known}, ${payload.access})
           ON CONFLICT (drawing_id, user_id) DO UPDATE SET access = excluded.access`
         yield* rooms.recheck(params.id)
         return { invite: null }
       }
-      if (user.role !== "admin") {
-        return yield* new Forbidden({ message: says("This person has no account: ask an admin to invite them, or send them the public link") })
-      }
-      return {
-        invite: yield* invites.create({
-          email, role: payload.access === "edit" ? "edit" : "read", by: user.id, drawingId: params.id, access: payload.access
-        })
-      }
+      return { invite: yield* invites.create({ email: payload.email, by: user.id, drawingId: params.id, access: payload.access }) }
     }, Effect.catchTag("SqlError", Effect.die)),
     setMember: Effect.fn(function*({ params, payload }) {
-      const { at } = yield* mayShare(params.id)
+      const { at, user } = yield* mayShare(params.id)
       if (!allows(at.access, payload.access)) return yield* new Forbidden({ message: says("You cannot give more rights than your own") })
       yield* mayTouch(params.id, params.user, at.access)
-      yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access) VALUES (${params.id}, ${params.user}, ${payload.access})
-        ON CONFLICT (drawing_id, user_id) DO UPDATE SET access = excluded.access`
+      // An address says who somebody is. An id alone must not reach people the caller never met.
+      const put = yield* sql`INSERT INTO drawing_members (drawing_id, user_id, access)
+        SELECT ${params.id}::uuid, id, ${payload.access} FROM users WHERE id = ${params.user} AND id IN ${circleOf(sql, user.id)}
+        ON CONFLICT (drawing_id, user_id) DO UPDATE SET access = excluded.access RETURNING user_id`
+      if (put.length === 0) return yield* new NotFound({ message: says("This account does not exist") })
       yield* rooms.recheck(params.id)
     }, Effect.catchTag("SqlError", Effect.die)),
     removeMember: Effect.fn(function*({ params }) {

@@ -19,12 +19,12 @@ const inPerson = Effect.gen(function*() {
 export const KeysHandlers = HttpApiBuilder.group(Api, "keys", Effect.fn(function*(handlers) {
   const sql = yield* PgClient.PgClient
   const access = yield* Access
-  const select = sql`SELECT k.id, k.name, k.prefix, k.write, k.collection_id, c.name AS collection_name, u.name AS owner, k.last_used_at, k.created_at
-    FROM api_keys k JOIN users u ON u.id = k.user_id LEFT JOIN collections c ON c.id = k.collection_id`
+  const select = sql`SELECT k.id, k.name, k.prefix, k.write, k.collection_id, c.name AS collection_name, k.last_used_at, k.created_at
+    FROM api_keys k LEFT JOIN collections c ON c.id = k.collection_id`
   return handlers.handleAll({
     list: Effect.fn(function*() {
       const user = yield* inPerson
-      return yield* sql<ApiKey>`${select} WHERE k.user_id = ${user.id} OR ${user.role === "admin"} ORDER BY k.created_at DESC`
+      return yield* sql<ApiKey>`${select} WHERE k.user_id = ${user.id} ORDER BY k.created_at DESC`
     }, Effect.catchTag("SqlError", Effect.die)),
     create: Effect.fn(function*({ payload }) {
       const user = yield* inPerson
@@ -38,7 +38,7 @@ export const KeysHandlers = HttpApiBuilder.group(Api, "keys", Effect.fn(function
     }, Effect.catchTag("SqlError", Effect.die)),
     revoke: Effect.fn(function*({ params }) {
       const user = yield* inPerson
-      const rows = yield* sql`DELETE FROM api_keys WHERE id = ${params.id} AND (user_id = ${user.id} OR ${user.role === "admin"}) RETURNING id`
+      const rows = yield* sql`DELETE FROM api_keys WHERE id = ${params.id} AND user_id = ${user.id} RETURNING id`
       if (rows.length === 0) return yield* new NotFound({ message: says("This key no longer exists") })
     }, Effect.catchTag("SqlError", Effect.die))
   })

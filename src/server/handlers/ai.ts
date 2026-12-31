@@ -5,12 +5,6 @@ import { says } from "../../shared/messages.ts"
 import { Ai } from "../Ai.ts"
 import { requireAdmin, requireUser } from "../Identity.ts"
 
-const drawer = Effect.gen(function*() {
-  const user = yield* requireUser("write")
-  if (user.role === "read") return yield* new Forbidden({ message: says("Your role does not allow using the AI") })
-  return user
-})
-
 const ownerOf = (scope: "instance" | "mine", need: "read" | "write") =>
   scope === "instance"
     ? Effect.as(requireAdmin, { scope })
@@ -20,11 +14,11 @@ export const AiHandlers = HttpApiBuilder.group(Api, "ai", Effect.fn(function*(ha
   const ai = yield* Ai
   return handlers.handleAll({
     diagram: Effect.fn(function*({ payload }) {
-      const user = yield* drawer
+      const user = yield* requireUser("write")
       return { mermaid: yield* ai.diagram(user.id, payload.prompt, payload.kind) }
     }),
     code: Effect.fn(function*({ payload }) {
-      const user = yield* drawer
+      const user = yield* requireUser("write")
       return { html: yield* ai.code(user.id, payload.image, payload.texts) }
     }),
     settings: Effect.fn(function*({ params }) {

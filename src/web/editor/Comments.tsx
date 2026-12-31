@@ -5,7 +5,7 @@ import { boxOf, fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
 import { ago } from "../format.ts"
 import { named, t } from "../i18n.ts"
-import { people as peopleQuery, refresh } from "../queries.ts"
+import { audience, refresh } from "../queries.ts"
 import { Avatar, Bones, Button, Empty, Notice, Select, tip, useSay } from "../ui.tsx"
 import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView } from "./excalidraw.ts"
 
@@ -90,7 +90,10 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
   )
 }
 
-const usePeople = (enabled: boolean): ReadonlyArray<Person> => useQuery({ ...peopleQuery, enabled }).data ?? []
+const usePeople = (drawing: string, enabled: boolean): ReadonlyArray<Person> => {
+  const { data } = useQuery({ ...audience(drawing), enabled })
+  return useMemo(() => (data ?? []).map((m) => m.user), [data])
+}
 
 const Body = ({ text, people }: { readonly text: string; readonly people: ReadonlyArray<Person> }) => {
   const parts = useMemo((): ReadonlyArray<ReactNode> => {
@@ -209,7 +212,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
   readonly online: boolean
 }) => {
   const [filter, setFilter] = useState("open")
-  const people = usePeople(user !== null)
+  const people = usePeople(drawing.id, user !== null)
   const say = useSay()
   if (threads.isPending) return online ? <Bones rows={3} faces /> : <p className="muted">{t("Comments need a connection.")}</p>
   if (threads.isError) return <p className="muted">{threads.error.message}</p>

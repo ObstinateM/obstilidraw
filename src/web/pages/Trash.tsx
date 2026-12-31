@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
-import type { DrawingSummary } from "../../shared/Domain.ts"
+import { allows, type DrawingSummary } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, daysLeft } from "../format.ts"
 import { named, plural, t } from "../i18n.ts"
 import { refresh, trash, useMe } from "../queries.ts"
 import { Ask, Button, Empty, Bones, useSay } from "../ui.tsx"
 import { LISTS, titleOf, useChange } from "./actions.tsx"
-import { PageHead, Problem, Table } from "./parts.tsx"
+import { PageHead, placeOf, Problem, Table } from "./parts.tsx"
 
 const KEPT_DAYS = 30
 
@@ -24,19 +24,21 @@ export const TrashPage = () => {
       run: () => void navigate({ to: "/d/$id", params: { id: d.id }, search: {} })
     }))
   const rows = all.data ?? []
+  // What was thrown away in the workspace of somebody else is for them to erase.
+  const mine = rows.filter((d) => allows(d.access, "manage"))
   const deletion = (d: DrawingSummary) => {
     if (d.deletedAt === null) return ""
     if (d.deletedBy === null) return ago(d.deletedAt)
     return t("{who}, {when}", { who: d.deletedBy.id === user.id ? t("You") : d.deletedBy.name, when: ago(d.deletedAt) })
   }
-  const fromOthers = rows.some((d) => d.deletedBy !== null && d.deletedBy.id !== user.id)
+  const fromOthers = mine.some((d) => d.deletedBy !== null && d.deletedBy.id !== user.id)
 
   return (
     <main className="main narrow">
       <PageHead
         title={t("Trash")}
         echo
-        actions={<Button kind="danger" icon="trash" disabled={rows.length === 0} onClick={() => setDoomed("all")}>{t("Empty the trash")}</Button>}
+        actions={<Button kind="danger" icon="trash" disabled={mine.length === 0} onClick={() => setDoomed("all")}>{t("Empty the trash")}</Button>}
       >
         {t("A deleted drawing stays here for {n} days, then goes away with its history.", { n: KEPT_DAYS })}
       </PageHead>
@@ -50,7 +52,7 @@ export const TrashPage = () => {
             key: d.id,
             cells: [
               d.title,
-              named(d.collectionName),
+              placeOf({ name: d.collectionName, owner: d.owner }, user.id),
               deletion(d),
               d.deletedAt === null ? "" : plural(daysLeft(d.deletedAt, KEPT_DAYS), "{n} day", "{n} days"),
               <span key="actions" className="row">
@@ -61,7 +63,9 @@ export const TrashPage = () => {
                 >
                   {t("Restore")}
                 </Button>
-                <Button kind="ghost" icon="close" aria-label={t("Delete {title} for good", { title: titleOf(d) })} onClick={() => setDoomed(d)} />
+                {allows(d.access, "manage") && (
+                  <Button kind="ghost" icon="close" aria-label={t("Delete {title} for good", { title: titleOf(d) })} onClick={() => setDoomed(d)} />
+                )}
               </span>
             ]
           }))}
@@ -69,7 +73,7 @@ export const TrashPage = () => {
       )}
       {doomed === "all" && (
         <Ask
-          title={plural(rows.length, "Delete {n} drawing for good?", "Delete {n} drawings for good?")}
+          title={plural(mine.length, "Delete {n} drawing for good?", "Delete {n} drawings for good?")}
           text={
             <>
               {fromOthers && `${t("Drawings that other people put in the trash are among them.")} `}

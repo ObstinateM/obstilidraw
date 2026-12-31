@@ -7,7 +7,7 @@ let alice: Browser
 const PASSWORD = "une phrase assez longue"
 const post = (b: Browser, path: string, data: unknown, origin = server.base) => b.call("POST", path, data, { origin })
 const me = async (b: Browser) => (await b.call("GET", "/me")).body
-const invite = async (email: string, role = "edit") => {
+const invite = async (email: string, role = "member") => {
   const made = await alice.call("POST", "/invites", { email, role })
   assert.strictEqual(made.status, 200, JSON.stringify(made.body))
   return (made.body.url as string).split("/").at(-1)!
@@ -59,12 +59,12 @@ describe("accounts with a password", () => {
   })
   it("creates the account an invitation promised, once, and nothing more", async () => {
     const other = await invite("eve@example.com", "admin")
-    const token = await invite("eve@example.com", "read")
+    const token = await invite("eve@example.com")
     const eve = server.browser()
     const ask = { invite: token, name: "Eve", password: PASSWORD, email: "alice@example.com", role: "admin" }
     assert.strictEqual((await post(eve, "/auth/join", ask)).status, 200)
     const { user } = await me(eve)
-    assert.deepInclude(user, { email: "eve@example.com", role: "read" })
+    assert.deepInclude(user, { email: "eve@example.com", role: "member" })
     assert.include([404, 422], (await post(server.browser(), "/auth/join", ask)).status)
     // The other invitation to this address was not used up by somebody who does not hold it.
     assert.strictEqual((await server.browser().call("GET", `/invitation/${other}`)).status, 200)

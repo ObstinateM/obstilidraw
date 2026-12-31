@@ -16,12 +16,13 @@ import { LibrariesHandlers } from "./handlers/libraries.ts"
 import { PeopleHandlers } from "./handlers/people.ts"
 import { SharingHandlers } from "./handlers/sharing.ts"
 import { SystemHandlers } from "./handlers/system.ts"
+import { WorkspacesHandlers } from "./handlers/workspaces.ts"
 import { IdentifyLayer } from "./Identity.ts"
 import { McpLayer } from "./Mcp.ts"
 import { RawRoutes } from "./Routes.ts"
 
 const Handlers = Layer.mergeAll(
-  SystemHandlers, DrawingsHandlers, CollectionsHandlers, SharingHandlers, PeopleHandlers,
+  SystemHandlers, DrawingsHandlers, CollectionsHandlers, WorkspacesHandlers, SharingHandlers, PeopleHandlers,
   CommentsHandlers, LibrariesHandlers, KeysHandlers, AiHandlers, InstanceHandlers
 )
 

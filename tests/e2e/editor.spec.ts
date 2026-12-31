@@ -91,7 +91,7 @@ test("comments, mentions and threads", async ({ browser }) => {
   await alice.getByRole("button", { name: "Envoyer" }).click()
   const thread = bob.locator("article").filter({ hasText: "On garde la règle, @Bob Durand" })
   await expect(thread).toBeVisible()
-  await bob.getByRole("button", { name: "Fil de Alice Martin" }).click()
+  await bob.getByRole("button", { name: "Fil d'Alice Martin" }).click()
   await bob.getByLabel("Répondre").fill("Oui, je confirme")
   await bob.getByRole("button", { name: "Envoyer" }).click()
   await expect(alice.getByText("Oui, je confirme")).toBeVisible()

@@ -5,10 +5,10 @@ import type { SearchHit } from "../../shared/Domain.ts"
 import { fold } from "../../shared/elements.ts"
 import { api, run, urlOf } from "../api.ts"
 import { named, plural, quoted, t } from "../i18n.ts"
-import { collections, people } from "../queries.ts"
+import { collections, people, useMe } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Avatar, Empty, LinkButton, Select } from "../ui.tsx"
-import { PageHead, Problem, useSmall } from "./parts.tsx"
+import { PageHead, placeOf, Problem, useSmall } from "./parts.tsx"
 import { SearchBox } from "./SearchBox.tsx"
 
 const route = getRouteApi("/signed-in/shell/search")
@@ -85,6 +85,7 @@ export const SearchPage = () => {
   const small = useSmall()
   const q = (search.q ?? "").trim()
   const enough = fold(q).length >= 2
+  const { user } = useMe()
   const mine = useQuery(collections)
   const everybody = useQuery(people)
   const where = KINDS.find((kind) => kind === search.where)
@@ -115,7 +116,7 @@ export const SearchPage = () => {
         <Select
           label="Collection"
           value={search.collection ?? ""}
-          options={[["", t("All collections")], ...(mine.data ?? []).map((c) => [c.id, named(c.name)] as const)]}
+          options={[["", t("All collections")], ...(mine.data ?? []).map((c) => [c.id, placeOf(c, user.id)] as const)]}
           onPick={pick("collection")}
         />
         <Select

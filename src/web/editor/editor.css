@@ -94,8 +94,7 @@
 .share-link { flex: 1 1 320px; border-left: 1px solid var(--line); }
 .share-link h3 { font-size: var(--text-4); }
 .dialog .share form { flex-direction: row; padding: 0; }
-.dialog .share .share-people .select, .share form .select { flex: none; }
-.share form .select { height: var(--control-l); }
+.dialog .share .share-people .select { flex: none; }
 .input.mono { font: var(--text-1)/1.5 var(--mono); resize: none; }
 
 /* Share link pages */
@@ -113,5 +112,4 @@
 }
 @media (max-width: 800px) {
   .share-link { border-left: 0; border-top: 1px solid var(--line); }
-  .dialog .share .share-people > form { flex-wrap: wrap; }
 }

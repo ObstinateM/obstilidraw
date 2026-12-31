@@ -78,7 +78,7 @@ export class Passwords extends Context.Service<Passwords, {
         yield* enabled
         yield* invites.show(input.invite)
         const passwordHash = yield* hash(input.password)
-        const { drawingId, id } = yield* sql.withTransaction(Effect.gen(function*() {
+        const { id, to } = yield* sql.withTransaction(Effect.gen(function*() {
           yield* lock
           const { email, role } = yield* invites.show(input.invite)
           const known = yield* sql`SELECT 1 FROM users WHERE lower(email) = ${email}`
@@ -86,10 +86,10 @@ export class Passwords extends Context.Service<Passwords, {
           const user = yield* identity.createUser({ subject: null, email, name: input.name, role })
           yield* sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${user.id}`
           // Only what this link promised: nobody checked that the address belongs to this person.
-          const { drawingId } = yield* invites.accept(user.id, input.invite, null)
-          return { id: user.id, drawingId }
+          const { to } = yield* invites.accept(user.id, input.invite, null)
+          return { id: user.id, to }
         }))
-        return { session: yield* identity.openSession(id), to: drawingId === null ? "/" : `/d/${drawingId}` }
+        return { session: yield* identity.openSession(id), to: to ?? "/" }
       }, Effect.catchTag("SqlError", Effect.die))
 
       const signIn = Effect.fn("Passwords.signIn")(function*(
@@ -105,8 +105,8 @@ export class Passwords extends Context.Service<Passwords, {
         if (user === undefined || user.passwordHash === null || !right) return yield* WRONG
         tries.forget(email)
         if (user.disabled) return yield* new Invalid({ message: says("Your account is disabled. An admin can enable it again.") })
-        const { drawingId } = input.invite === null ? { drawingId: null } : yield* invites.accept(user.id, input.invite, null)
-        return { session: yield* identity.openSession(user.id), to: drawingId === null ? "/" : `/d/${drawingId}` }
+        const { to } = input.invite === null ? { to: null } : yield* invites.accept(user.id, input.invite, null)
+        return { session: yield* identity.openSession(user.id), to: to ?? "/" }
       }, Effect.catchTag("SqlError", Effect.die))
 
       /** Whoever was signed in with the old password no longer is. */

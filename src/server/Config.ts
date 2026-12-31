@@ -32,11 +32,10 @@ export class AppConfig extends Context.Service<AppConfig, {
     readonly scopes: string
     readonly groupsClaim: string
     readonly adminGroup: string
-    readonly editorGroup: string
-    readonly readerGroup: string
+    /** Whoever is in one of them gets an account, without an invitation. */
+    readonly memberGroups: ReadonlyArray<string>
     /** Anyone the provider lets in gets an account, without an invitation. */
     readonly open: boolean
-    readonly defaultRole: "edit" | "read"
     /** The addresses of this provider are right even when it does not say so. */
     readonly trustEmail: boolean
   } | null
@@ -80,10 +79,10 @@ export class AppConfig extends Context.Service<AppConfig, {
           scopes: yield* text("OIDC_SCOPES", "openid email profile"),
           groupsClaim: yield* text("OIDC_GROUPS_CLAIM", "groups"),
           adminGroup: yield* text("OIDC_ADMIN_GROUP", ""),
-          editorGroup: yield* text("OIDC_EDITOR_GROUP", ""),
-          readerGroup: yield* text("OIDC_READER_GROUP", ""),
+          // The last two date from the time when some people could only read.
+          memberGroups: (yield* Effect.forEach(["OIDC_MEMBER_GROUP", "OIDC_EDITOR_GROUP", "OIDC_READER_GROUP"], (name) => text(name, "")))
+            .filter((name) => name !== ""),
           open: (yield* text("OIDC_OPEN", "false")) === "true",
-          defaultRole: (yield* text("OIDC_DEFAULT_ROLE", "edit")) === "read" ? "read" : "edit",
           trustEmail: (yield* text("OIDC_TRUST_EMAIL", "false")) === "true"
         },
         ai: Option.isSome(aiKey)

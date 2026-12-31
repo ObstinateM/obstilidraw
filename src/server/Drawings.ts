@@ -8,7 +8,7 @@ import { allows, emptyDeck } from "../shared/Domain.ts"
 import { difference, fileIds, fold, indexAfter, inOrder, searchText, textOf } from "../shared/elements.ts"
 import type { Peer } from "../shared/Protocol.ts"
 import { says } from "../shared/messages.ts"
-import { Access } from "./Access.ts"
+import { Access, levelOf, type Rights, rightsOn } from "./Access.ts"
 import { DbLayer } from "./Db.ts"
 import { requireUser } from "./Identity.ts"
 import { describe, Rooms, sharedState, MAX_JUMP } from "./Rooms.ts"
@@ -81,15 +81,12 @@ export class Drawings extends Context.Service<Drawings, {
       const rooms = yield* Rooms
       const storage = yield* Storage
 
-      interface Row {
+      interface Row extends Rights {
         readonly id: string
         readonly title: string
         readonly collectionId: string
         readonly collectionName: string
-        readonly personalOf: string | null
-        readonly teamAccess: "read" | "edit" | null
-        readonly inCollection: Level | null
-        readonly onDrawing: Level | null
+        readonly owner: Person
         readonly rev: number
         readonly createdAt: Date
         readonly updatedAt: Date
@@ -104,9 +101,8 @@ export class Drawings extends Context.Service<Drawings, {
         sql`(SELECT json_build_object('id', p.id, 'name', p.name, 'color', p.color) FROM users p WHERE p.id = ${sql(column)})`
 
       const select = (userId: string | null) =>
-        sql`SELECT d.id, d.title, d.collection_id, c.name AS collection_name, c.personal_of, c.team_access,
-              cm.access AS in_collection, dm.access AS on_drawing, d.rev, d.created_at, d.updated_at, d.deleted_at,
-              ${person("d.updated_by")} AS updated_by, ${person("d.deleted_by")} AS deleted_by,
+        sql`SELECT d.id, d.title, d.collection_id, c.name AS collection_name, ${rightsOn(sql, userId).columns}, d.rev, d.created_at, d.updated_at, d.deleted_at,
+              ${person("c.owner_id")} AS owner, ${person("d.updated_by")} AS updated_by, ${person("d.deleted_by")} AS deleted_by,
               (SELECT coalesce(json_agg(json_build_object('id', p.id, 'name', p.name, 'color', p.color)), '[]') FROM (
                 SELECT u.* FROM editors e JOIN users u ON u.id = e.user_id WHERE e.drawing_id = d.id ORDER BY e.at DESC LIMIT 4
               ) p) AS people,
@@ -114,17 +110,19 @@ export class Drawings extends Context.Service<Drawings, {
                 JOIN mentions m ON m.comment_id = k.id AND m.user_id = ${userId}
                 WHERE t.drawing_id = d.id AND t.resolved_at IS NULL) AS mentions
             FROM drawings d JOIN collections c ON c.id = d.collection_id
-            LEFT JOIN collection_members cm ON cm.collection_id = c.id AND cm.user_id = ${userId}
-            LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = ${userId}`
+            ${rightsOn(sql, userId).joins}`
 
-      const present = Effect.fnUntraced(function*(rows: ReadonlyArray<Row>, levels: (row: Row) => Level) {
+      const present = Effect.fnUntraced(function*(rows: ReadonlyArray<Row>, granted?: Level) {
+        const { key, user } = yield* CurrentCaller
         const online = yield* rooms.online
         return rows.map((r): DrawingSummary => ({
           id: r.id,
           title: r.title,
           collectionId: r.collectionId,
           collectionName: r.collectionName,
-          access: levels(r),
+          owner: r.owner,
+          workspace: user === null ? null : levelOf({ ...r, onDrawing: null }, user.id, key),
+          access: granted ?? (user === null ? null : levelOf(r, user.id, key)) ?? "read",
           rev: r.rev,
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
@@ -137,16 +135,8 @@ export class Drawings extends Context.Service<Drawings, {
         }))
       })
 
-      /** The same rules as Access, on rows already joined, so that a list costs one query. */
-      const levelOf = (user: { readonly id: string; readonly role: string }, write: boolean) => (r: Row): Level => {
-        const manages = r.personalOf === null ? user.role === "admin" : r.personalOf === user.id
-        const all = [manages ? "manage" as const : null, r.personalOf === null ? r.teamAccess : null, r.inCollection, r.onDrawing]
-        const level: Level = allows(all.find((l) => l === "manage") ?? null, "manage")
-          ? "manage"
-          : all.includes("edit") ? "edit" : "comment"
-        if (!write) return "read"
-        return user.role === "read" ? "comment" : level
-      }
+      /** Putting away and bringing back is for the people of the workspace, not for those invited to one drawing. */
+      const mayTidy = (d: Pick<DrawingSummary, "access" | "workspace">) => allows(d.workspace, "edit") || allows(d.access, "manage")
 
       const personal = Effect.fnUntraced(function*(userId: string) {
         const rows = yield* sql<{ id: string }>`SELECT id FROM collections WHERE personal_of = ${userId}`
@@ -157,7 +147,7 @@ export class Drawings extends Context.Service<Drawings, {
         const granted = yield* access.drawing(id, "read")
         const { user } = yield* CurrentCaller
         const rows = yield* sql<Row>`${select(user?.id ?? null)} WHERE d.id = ${id}`
-        const [one] = yield* present(rows, () => granted.access)
+        const [one] = yield* present(rows, granted.access)
         return one!
       }, Effect.catchTag("SqlError", Effect.die))
 
@@ -170,13 +160,12 @@ export class Drawings extends Context.Service<Drawings, {
         const only = filter.collectionId ?? key?.collectionId ?? null
         const rows = yield* sql<Row>`${select(user.id)}
           ${filter.recent === true ? sql`JOIN visits v ON v.drawing_id = d.id AND v.user_id = ${user.id}` : sql``}
-          WHERE (c.personal_of = ${user.id} OR dm.access IS NOT NULL OR (c.personal_of IS NULL AND
-              (${user.role === "admin"} OR c.team_access IS NOT NULL OR cm.access IS NOT NULL)))
+          WHERE ${rightsOn(sql, user.id).visible}
             AND ${filter.trash === true ? sql`d.deleted_at IS NOT NULL` : sql`d.deleted_at IS NULL`}
             AND (${only}::uuid IS NULL OR d.collection_id = ${only}::uuid)
           ORDER BY ${filter.recent === true ? sql`v.at DESC LIMIT 12` : filter.trash === true ? sql`d.deleted_at DESC` : sql`d.updated_at DESC`}`
-        const level = levelOf(user, key?.write !== false)
-        return yield* present(filter.trash === true ? rows.filter((r) => allows(level(r), "edit")) : rows, level)
+        const all = yield* present(rows)
+        return filter.trash === true ? all.filter(mayTidy) : all
       }, Effect.catchTag("SqlError", Effect.die))
 
       const create: Drawings["Service"]["create"] = Effect.fn("Drawings.create")(function*(input) {
@@ -220,11 +209,17 @@ export class Drawings extends Context.Service<Drawings, {
       }, Effect.catchTag("SqlError", Effect.die))
 
       const update: Drawings["Service"]["update"] = Effect.fn("Drawings.update")(function*(id, input) {
-        yield* requireUser("write")
+        const user = yield* requireUser("write")
         const at = yield* access.drawing(id, "edit")
         if (input.collectionId !== undefined && input.collectionId !== at.collectionId) {
           yield* access.collection(at.collectionId, "edit")
           yield* access.collection(input.collectionId, "edit")
+          const owners = yield* sql<{ id: string; ownerId: string }>`SELECT id, owner_id FROM collections WHERE ${sql.in("id", [at.collectionId, input.collectionId])}`
+          const [from, to] = [at.collectionId, input.collectionId].map((c) => owners.find((o) => o.id === c)?.ownerId)
+          // Another workspace is another owner: only the present one may give a drawing away.
+          if (from !== to && from !== user.id) {
+            return yield* new Forbidden({ message: says("Only the owner can move a drawing to another workspace") })
+          }
           yield* sql`UPDATE drawings SET collection_id = ${input.collectionId} WHERE id = ${id}`
           yield* rooms.recheck(id)
         }
@@ -235,10 +230,15 @@ export class Drawings extends Context.Service<Drawings, {
         return yield* summary(id)
       }, Effect.catchTag("SqlError", Effect.die))
 
-      /** The history shows what was erased before sharing, and undoing it is for the team: a link opens neither. */
+      /** The history shows what was erased before sharing, and undoing it is for people who were invited: a link opens neither. */
       const inHouse = Effect.fnUntraced(function*(id: string, need: Level) {
         const at = yield* access.drawing(id, need)
         if (!allows(at.own, need)) return yield* new Forbidden({ message: says("The public link does not allow this") })
+      })
+
+      const tidy = Effect.fnUntraced(function*(id: string) {
+        yield* inHouse(id, "edit")
+        if (!mayTidy(yield* summary(id))) return yield* new Forbidden({ message: says("Only the people of its workspace can delete this drawing") })
       })
 
       const copyFiles = Effect.fnUntraced(function*(from: string, to: string) {
@@ -296,13 +296,11 @@ export class Drawings extends Context.Service<Drawings, {
         if (input.collectionId !== undefined) yield* access.collection(input.collectionId, "read")
         const only = input.collectionId ?? key?.collectionId ?? null
         const visible = sql`d.deleted_at IS NULL
-          AND (c.personal_of = ${user.id} OR dm.access IS NOT NULL OR (c.personal_of IS NULL AND
-            (${user.role === "admin"} OR c.team_access IS NOT NULL OR cm.access IS NOT NULL)))
+          AND ${rightsOn(sql, user.id).visible}
           AND (${only}::uuid IS NULL OR d.collection_id = ${only}::uuid)
           AND (${input.days ?? null}::int IS NULL OR d.updated_at > now() - make_interval(days => ${input.days ?? null}::int))`
         const tables = sql`drawings d JOIN collections c ON c.id = d.collection_id
-          LEFT JOIN collection_members cm ON cm.collection_id = c.id AND cm.user_id = ${user.id}
-          LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = ${user.id}`
+          ${rightsOn(sql, user.id).joins}`
         const touchedBy = sql`(${input.userId ?? null}::uuid IS NULL OR EXISTS (
           SELECT 1 FROM editors e WHERE e.drawing_id = d.id AND e.user_id = ${input.userId ?? null}::uuid))`
         const hits: Array<SearchHit> = []
@@ -374,30 +372,31 @@ export class Drawings extends Context.Service<Drawings, {
         copy: Effect.fn("Drawings.copy")(function*(id) {
           const from = yield* summary(id)
           const now = yield* rooms.current(id)
-          return yield* duplicate(id, `${from.title} (copie)`, now.elements.filter((e) => !e.isDeleted), now.appState)
+          return yield* duplicate(id, `${from.title} (copy)`, now.elements.filter((e) => !e.isDeleted), now.appState)
         }, Effect.catchTag("SqlError", Effect.die)),
         trash: Effect.fn("Drawings.trash")(function*(id) {
           const user = yield* requireUser("write")
-          yield* inHouse(id, "edit")
+          yield* tidy(id)
           yield* rooms.flush(id)
           yield* sql`UPDATE drawings SET deleted_at = now(), deleted_by = ${user.id} WHERE id = ${id}`
           yield* rooms.recheck(id)
         }, Effect.catchTag("SqlError", Effect.die)),
         untrash: Effect.fn("Drawings.untrash")(function*(id) {
           yield* requireUser("write")
-          yield* inHouse(id, "edit")
+          yield* tidy(id)
           yield* sql`UPDATE drawings SET deleted_at = NULL, deleted_by = NULL WHERE id = ${id}`
         }, Effect.catchTag("SqlError", Effect.die)),
         destroy: Effect.fn("Drawings.destroy")(function*(id) {
           yield* requireUser("write")
-          yield* inHouse(id, "edit")
+          yield* inHouse(id, "manage")
           const rows = yield* sql`SELECT 1 FROM drawings WHERE id = ${id} AND deleted_at IS NOT NULL`
           if (rows.length === 0) return yield* new Invalid({ message: says("Put this drawing in the trash first") })
           yield* removeForever([id])
         }, Effect.catchTag("SqlError", Effect.die)),
         emptyTrash: Effect.gen(function*() {
           yield* requireUser("write")
-          const rows = yield* list({ trash: true })
+          // Those of the other workspaces are for their owners to erase.
+          const rows = (yield* list({ trash: true })).filter((d) => allows(d.access, "manage"))
           yield* removeForever(rows.map((r) => r.id))
           return { deleted: rows.length }
         }).pipe(Effect.catchTag("SqlError", Effect.die)),

@@ -56,7 +56,7 @@ const Shape = ({ item, library, edits, onClose }: {
     return (
       <Ask
         title={t("Delete {title}?", { title: quoted(nameOf(item)) })}
-        text={library.shared ? t("It goes away for the whole team. Drawings that use it do not change.") : t("Drawings that use it do not change.")}
+        text={library.shared ? t("It goes away for everybody. Drawings that use it do not change.") : t("Drawings that use it do not change.")}
         action={t("Delete")}
         danger
         onDone={async () => {
@@ -97,27 +97,26 @@ const ShapeBones = () => (
 )
 
 const Series = ({ library }: { readonly library: Library }) => {
-  const { user } = useMe()
   const say = useSay()
   const [dialog, setDialog] = useState<"rename" | "remove" | "rights" | null>(null)
   const [shape, setShape] = useState<LibraryItem | null>(null)
   const params = { id: library.id }
-  const manages = library.mine || user.role === "admin"
-  const fills = manages || user.role === "edit"
+  const manages = library.mine
+  const fills = allows(library.access, "edit")
   const share = useChange((shared: boolean) => run(api.libraries.update({ params, payload: { shared } })), ["libraries"], (_, shared) =>
-    say(shared ? t("The whole team sees {title}", { title: quoted(library.name) }) : t("{title} is private", { title: quoted(library.name) })))
+    say(shared ? t("The people of your workspace see {title}", { title: quoted(library.name) }) : t("{title} is private", { title: quoted(library.name) })))
   const close = () => setDialog(null)
 
   return (
     <section className="series" aria-label={library.name}>
       <header>
         <h2>{library.name}</h2>
-        {library.shared ? <Tag>{t("Team")}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
+        {library.shared ? <Tag>{t("Shared")}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
         {!library.mine && <span className="muted small">{t("by {name}", { name: library.owner })}</span>}
         <span className="row push">
           {manages && (library.shared
             ? <Button onClick={() => setDialog("rights")}>{t("Manage access")}</Button>
-            : <Button icon="share" busy={share.isPending} onClick={() => share.mutate(true)}>{t("Share with the team")}</Button>)}
+            : <Button icon="share" busy={share.isPending} onClick={() => share.mutate(true)}>{t("Share with my workspace")}</Button>)}
           <Menu
             label={t("Actions on the library {name}", { name: library.name })}
             items={[
@@ -148,7 +147,7 @@ const Series = ({ library }: { readonly library: Library }) => {
       {dialog === "rights" && (
         <Ask
           title={t("Access to {title}", { title: quoted(library.name) })}
-          text={t("The whole team sees this library, and people who draw can add, rename or delete shapes in it. If you make it private, only the person who created it will still see it.")}
+          text={t("The people invited to your workspace see this library, and those who can edit add, rename or delete shapes in it. If you make it private, only you will still see it.")}
           action={t("Make private")}
           onDone={() => share.mutateAsync(false).catch(() => undefined)}
           onClose={close}
@@ -171,7 +170,7 @@ const Series = ({ library }: { readonly library: Library }) => {
         <Ask
           title={t("Delete {title}?", { title: quoted(library.name) })}
           text={library.shared
-            ? t("The library and its shapes go away for the whole team. Drawings that use them do not change.")
+            ? t("The library and its shapes go away for everybody. Drawings that use them do not change.")
             : t("The library and its shapes go away. Drawings that use them do not change.")}
           action={t("Delete")}
           danger
@@ -212,7 +211,7 @@ export const ShapesPage = () => {
       {creating && (
         <Ask
           title={t("New library")}
-          text={t("It is private at first. You can share it with the team later.")}
+          text={t("It is private at first. You can share it with the people of your workspace later.")}
           field={t("Name")}
           action={t("Create")}
           onDone={async (name) => {

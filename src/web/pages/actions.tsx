@@ -66,7 +66,7 @@ export const useMoveDrawing = () => {
       run(api.drawings.update({ params: { id }, payload: { collectionId: to.id } })),
     LISTS,
     (moved, { to }) => say(t("{title} is now in {place}", { title: titleOf(moved), place: named(to.name) })),
-    { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access }) }
+    { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access, workspace: to.access, owner: to.owner }) }
   )
 }
 
@@ -75,7 +75,7 @@ export const useNewDrawing = () => {
   const { user } = useMe()
   const navigate = useNavigate()
   return useChange(async (input: {
-    readonly in: Pick<Collection, "id" | "name" | "access">
+    readonly in: Pick<Collection, "id" | "name" | "access" | "owner">
     readonly title?: string
     readonly elements?: ReadonlyArray<Element>
   }) => {
@@ -94,6 +94,8 @@ export const useNewDrawing = () => {
           title,
           collectionId: collection.id,
           collectionName: collection.name,
+          owner: collection.owner,
+          workspace: collection.access,
           access: collection.access,
           rev: 0,
           createdAt: now,
@@ -224,7 +226,7 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
 
 const LAST = "obstilidraw-collection"
 export const rememberCollection = (id: string) => localStorage.setItem(LAST, id)
-/** The last collection visited, else the first one of the team, else the drafts. */
+/** The last collection visited, else the drafts, which come first. */
 export const homeCollection = (all: ReadonlyArray<Collection>): Collection | undefined => {
   const last = localStorage.getItem(LAST)
   return all.find((c) => c.id === last) ?? all[0]

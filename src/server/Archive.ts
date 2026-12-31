@@ -3,7 +3,7 @@ import { ByteSize, Clock, Data, Effect, Layer, Option, Predicate, Queue, Schema,
 import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Zip, ZipDeflate, type ZipInputFile, ZipPassThrough } from "fflate"
 import { crc32, inflateRaw } from "node:zlib"
-import { CurrentCaller, Invalid } from "../shared/Api.ts"
+import { Invalid } from "../shared/Api.ts"
 import type { Element } from "../shared/Domain.ts"
 import { alive, inOrder } from "../shared/elements.ts"
 import { says } from "../shared/messages.ts"
@@ -285,10 +285,6 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
   const exported = Effect.gen(function*() {
     const user = yield* requireUser()
     const visible = yield* drawings.list({})
-    const foreign = new Set(
-      (yield* sql<{ id: string }>`SELECT id FROM collections WHERE personal_of IS NOT NULL AND personal_of <> ${user.id}`.pipe(Effect.orDie))
-        .map((r) => r.id)
-    )
     const folderName = uniqueNames()
     const folders = new Map<string, { readonly path: string; readonly fileName: ReturnType<typeof uniqueNames> }>()
     // The rights were checked above: what follows runs while the answer is sent.
@@ -301,7 +297,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
             SELECT elements, app_state FROM drawings WHERE id = ${d.id}`.pipe(Effect.orDie)
           const row = rows[0]
           if (row === undefined) continue
-          const shared = foreign.has(d.collectionId)
+          const shared = d.owner.id !== user.id
           const key = shared ? "" : d.collectionId
           let folder = folders.get(key)
           if (folder === undefined) {
@@ -320,7 +316,9 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
 
   const importer = Effect.fnUntraced(function*(root: string | undefined) {
     const user = yield* requireUser("write")
-    const { key } = yield* CurrentCaller
+    // Folders become collections of the workspace the import goes to.
+    const target = root === undefined ? [] : yield* sql<{ ownerId: string }>`SELECT owner_id FROM collections WHERE id = ${root}`.pipe(Effect.orDie)
+    const ownerId = target[0]?.ownerId ?? user.id
     const done = { drawings: 0, libraries: 0, collections: 0, skipped: [] as Array<{ name: string; reason: string }> }
     const homes = new Map<string, string | undefined>([["", root]])
 
@@ -329,7 +327,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       if (homes.has(folder)) return homes.get(folder)
       const name = folder.slice(0, 200).trim() || "Untitled"
       const same = yield* sql<{ id: string }>`SELECT id FROM collections WHERE name = ${name}
-        AND (personal_of IS NULL OR personal_of = ${user.id}) ORDER BY personal_of IS NULL, created_at`.pipe(Effect.orDie)
+        AND owner_id = ${ownerId} ORDER BY personal_of IS NULL, created_at`.pipe(Effect.orDie)
       let id = root
       let found = false
       for (const candidate of same) {
@@ -338,12 +336,9 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
         found = true
         break
       }
-      if (!found && user.role !== "read" && (key === null || key.collectionId === null)) {
+      if (!found && Option.isSome(yield* Effect.option(access.workspace(ownerId, "edit")))) {
         const made = crypto.randomUUID()
-        yield* sql.withTransaction(Effect.gen(function*() {
-          yield* sql`INSERT INTO collections (id, name, team_access, created_by) VALUES (${made}, ${name}, NULL, ${user.id})`
-          yield* sql`INSERT INTO collection_members (collection_id, user_id, access) VALUES (${made}, ${user.id}, 'manage')`
-        })).pipe(Effect.orDie)
+        yield* sql`INSERT INTO collections (id, name, owner_id, created_by) VALUES (${made}, ${name}, ${ownerId}, ${user.id})`.pipe(Effect.orDie)
         done.collections++
         id = made
       }

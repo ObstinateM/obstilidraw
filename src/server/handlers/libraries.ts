@@ -2,8 +2,9 @@ import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, NotFound } from "../../shared/Api.ts"
-import type { Library } from "../../shared/Domain.ts"
+import { type Access as Level, allows, type Library } from "../../shared/Domain.ts"
 import { says } from "../../shared/messages.ts"
+import { levelOf, type Rights } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireUser } from "../Identity.ts"
 
@@ -19,22 +20,29 @@ const drawer = Effect.fnUntraced(function*(need: "read" | "write" = "read") {
 export const LibrariesHandlers = HttpApiBuilder.group(Api, "libraries", Effect.fn(function*(handlers) {
   const sql = yield* PgClient.PgClient
 
-  const list = (userId: string) =>
-    sql<Library>`
-      SELECT l.id, l.name, l.shared, l.owner_id = ${userId} AS mine, u.name AS owner,
+  const list = Effect.fnUntraced(function*(userId: string) {
+    const { key } = yield* CurrentCaller
+    const rows = yield* sql<Omit<Library, "access"> & Rights>`
+      SELECT l.id, l.name, l.shared, l.owner_id = ${userId} AS mine, u.name AS owner, l.owner_id, w.access AS in_workspace, NULL AS on_drawing,
         (SELECT coalesce(json_agg(json_build_object('id', i.id, 'name', i.name, 'elements', i.elements) ORDER BY i.created_at, i.id), '[]')
           FROM library_items i WHERE i.library_id = l.id) AS items
       FROM libraries l JOIN users u ON u.id = l.owner_id
-      WHERE l.owner_id = ${userId} OR l.shared ORDER BY l.owner_id <> ${userId}, lower(l.name)`
+      LEFT JOIN workspace_members w ON w.owner_id = l.owner_id AND w.user_id = ${userId}
+      WHERE l.owner_id = ${userId} OR (l.shared AND w.access IS NOT NULL) ORDER BY l.owner_id <> ${userId}, lower(l.name)`
+    return rows.map((r): Library => ({
+      id: r.id, name: r.name, shared: r.shared, mine: r.mine, owner: r.owner, access: levelOf(r, userId, key) ?? "read", items: r.items
+    }))
+  })
 
-  /** Items of a team library may be added by anybody who draws; the library itself stays with its owner. */
+  /** Whoever draws in the workspace may fill its shared libraries; the library itself stays with its owner. */
   const own = Effect.fnUntraced(function*(id: string, what: "library" | "items") {
     const user = yield* drawer("write")
-    const rows = yield* sql<{ ownerId: string; shared: boolean }>`SELECT owner_id, shared FROM libraries WHERE id = ${id}`
+    const rows = yield* sql<Rights & { shared: boolean }>`SELECT l.owner_id, l.shared, w.access AS in_workspace, NULL AS on_drawing FROM libraries l
+      LEFT JOIN workspace_members w ON w.owner_id = l.owner_id AND w.user_id = ${user.id} WHERE l.id = ${id}`
     const row = rows[0]
-    if (row === undefined || (!row.shared && row.ownerId !== user.id)) return yield* new NotFound({ message: says("This library does not exist") })
-    if (row.ownerId === user.id || user.role === "admin" || (what === "items" && user.role === "edit")) return user
-    return yield* new Forbidden({ message: says("This library belongs to someone else") })
+    const level: Level | null = row === undefined || (!row.shared && row.ownerId !== user.id) ? null : levelOf(row, user.id, null)
+    if (level === null) return yield* new NotFound({ message: says("This library does not exist") })
+    if (!allows(level, what === "items" ? "edit" : "manage")) return yield* new Forbidden({ message: says("This library belongs to someone else") })
   })
 
   const insert = (libraryId: string, item: { readonly name: string; readonly elements: ReadonlyArray<unknown> }) => {

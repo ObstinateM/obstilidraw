@@ -2,7 +2,7 @@ import { CaptureUpdateAction, exportScene } from "@excalidraw/excalidraw"
 import type { LibraryItems } from "@excalidraw/excalidraw/types"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { Element, Library, LibraryItem } from "../../shared/Domain.ts"
+import { allows, type Element, type Library, type LibraryItem } from "../../shared/Domain.ts"
 import { fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
 import { quoted, t } from "../i18n.ts"
@@ -76,7 +76,7 @@ const Shape = ({ api, item }: { readonly api: ExcalidrawImperativeAPI; readonly 
 )
 
 const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeAPI; readonly libraries: ReadonlyArray<Library>; readonly onClose: () => void }) => {
-  const mine = libraries.filter((l) => l.mine || l.shared)
+  const mine = libraries.filter((l) => allows(l.access, "edit"))
   const say = useSay()
   const [target, setTarget] = useState(mine[0]?.id ?? "")
   return (
@@ -131,7 +131,7 @@ export const ShapesPanel = ({ api }: { readonly api: ExcalidrawImperativeAPI }) 
       )}
       {shown.map((l) => (
         <section key={l.id}>
-          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>{t("Team")}</Tag>}</div>
+          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>{t("Shared")}</Tag>}</div>
           <div className="shapes">{l.items.map((i) => <Shape key={i.id} api={api} item={i} />)}</div>
         </section>
       ))}

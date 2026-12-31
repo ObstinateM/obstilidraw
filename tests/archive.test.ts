@@ -31,7 +31,7 @@ const Config = Layer.effect(AppConfig, Effect.gen(function*() {
     passwords: false,
   oidc: {
       issuer: "http://127.0.0.1:1/", clientId: "obstilidraw", clientSecret: Redacted.make("x"), label: "SSO", scopes: "openid", groupsClaim: "groups",
-      adminGroup: "", editorGroup: "", readerGroup: "", open: false, defaultRole: "edit", trustEmail: false
+      adminGroup: "", memberGroups: [], open: false, trustEmail: false
     }
   })
 })).pipe(Layer.provide(NodeServices.layer), Layer.orDie)
@@ -43,7 +43,7 @@ const dataURL = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`
 const rect = { id: "r1", type: "rectangle", x: 0, y: 0, width: 100, height: 50 }
 const file = (elements: ReadonlyArray<unknown>, files: unknown = {}) => strToU8(JSON.stringify({ type: "excalidraw", version: 2, elements, appState: { viewBackgroundColor: "#fafafa" }, files }))
 
-const person = Effect.fnUntraced(function*(name: string, role: Role = "edit") {
+const person = Effect.fnUntraced(function*(name: string, role: Role = "member") {
   const identity = yield* Identity
   const user = yield* identity.createUser({ subject: null, email: `${name}-${crypto.randomUUID()}@example.test`, name, role })
   const cookie = `${SESSION_COOKIE}=${yield* identity.openSession(user.id)}`
