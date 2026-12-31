@@ -29,8 +29,10 @@ export const collections = queryOptions({ queryKey: ["collections"], queryFn: ()
 export const drawings = queryOptions({
   queryKey: ["drawings"],
   queryFn: () => run(api.drawings.list({ query: {} })),
-  refetchInterval: 30_000
+  refetchInterval: 15_000
 })
+/** Who has the application open. Asking also tells the server that this person is still here. */
+export const presence = queryOptions({ queryKey: ["presence"], queryFn: () => run(api.people.presence()), refetchInterval: 15_000 })
 export const recent = queryOptions({ queryKey: ["recent"], queryFn: () => run(api.drawings.list({ query: { recent: "1" } })) })
 export const trash = queryOptions({ queryKey: ["trash"], queryFn: () => run(api.drawings.list({ query: { trash: "1" } })) })
 export const people = queryOptions({ queryKey: ["people"], queryFn: () => run(api.people.list()), staleTime: 60_000 })

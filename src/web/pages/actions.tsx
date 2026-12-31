@@ -6,25 +6,55 @@ import { emptyDeck } from "../../shared/Domain.ts"
 import { api, ApiError, raw, run, urlOf } from "../api.ts"
 import { plural, uuid } from "../format.ts"
 import { localDrawing, saveDrawing } from "../offline.ts"
-import { refresh, useMe } from "../queries.ts"
-import { Button, Dialog, useSay } from "../ui.tsx"
+import { client, drawings, recent, refresh, useMe } from "../queries.ts"
+import { Button, Dialog, glide, useSay } from "../ui.tsx"
 
-/** A change made from a button: failures are said, and the lists it touches are read again. */
+/**
+ * A change made from a button: failures are said, and the lists it touches are
+ * read again. `busy` is said when the answer takes its time. `now` shows the
+ * result before the server confirms it.
+ */
 export const useChange = <A = void, B = unknown>(
   change: (input: A) => Promise<B>,
   keys: ReadonlyArray<string>,
-  done?: (result: B, input: A) => unknown
+  done?: (result: B, input: A) => unknown,
+  { busy, now }: { readonly busy?: (input: A) => string; readonly now?: (input: A) => void } = {}
 ) => {
   const say = useSay()
   return useMutation({
-    mutationFn: change,
+    mutationFn: async (input: A) => {
+      const task = busy === undefined ? undefined : say.busy(busy(input))
+      try {
+        return await change(input)
+      } finally {
+        task?.done()
+      }
+    },
+    onMutate: async (input) => {
+      if (now === undefined) return
+      // An answer already on its way would put the old state back.
+      await Promise.all(keys.map((key) => client.cancelQueries({ queryKey: [key] })))
+      now(input)
+    },
     onSuccess: async (result, input) => {
       await refresh(...keys)
       await done?.(result, input)
     },
-    onError: (error) => say.error(error)
+    onError: async (error) => {
+      if (now !== undefined) await refresh(...keys)
+      say.error(error)
+    }
   })
 }
+
+/** Changes one drawing in the lists already on screen. `null` takes it out of them. */
+export const editLists = (id: string, change: Partial<DrawingSummary> | null) =>
+  glide(() => {
+    for (const { queryKey } of [drawings, recent]) {
+      client.setQueryData(queryKey, (all) =>
+        change === null ? all?.filter((d) => d.id !== id) : all?.map((d) => (d.id === id ? { ...d, ...change } : d)))
+    }
+  })
 
 export const LISTS = ["drawings", "collections", "recent", "trash"] as const
 
@@ -34,7 +64,8 @@ export const useMoveDrawing = () => {
     ({ id, to }: { readonly id: string; readonly to: Collection }) =>
       run(api.drawings.update({ params: { id }, payload: { collectionId: to.id } })),
     LISTS,
-    (moved, { to }) => say(`« ${moved.title} » est maintenant dans ${to.name}`)
+    (moved, { to }) => say(`« ${moved.title} » est maintenant dans ${to.name}`),
+    { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access }) }
   )
 }
 
@@ -68,7 +99,7 @@ export const useNewDrawing = () => {
           updatedAt: now,
           updatedBy: me,
           people: [me],
-          live: 0,
+          live: [],
           mentions: 0,
           deletedAt: null,
           deletedBy: null,
@@ -93,12 +124,15 @@ interface Imported {
   readonly skipped: ReadonlyArray<{ readonly name: string; readonly reason: string }>
 }
 
-const importAll = async (files: ReadonlyArray<File>, collectionId: string | undefined): Promise<Imported> => {
+const importAll = async (
+  files: ReadonlyArray<File>, collectionId: string | undefined, onFile: (file: File, index: number) => void
+): Promise<Imported> => {
   let drawings = 0
   let libraries = 0
   let collections = 0
   const skipped: Array<Imported["skipped"][number]> = []
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
+    onFile(file, index)
     try {
       const answer = await raw(urlOf("/import", { name: file.name, collectionId }), { method: "POST", body: file })
       const one = (await answer.json()) as Imported
@@ -134,7 +168,15 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
   const input = useRef<HTMLInputElement>(null)
   const [refused, setRefused] = useState<Imported | null>(null)
   const change = useChange(
-    (files: ReadonlyArray<File>) => importAll(files, collectionId),
+    async (files: ReadonlyArray<File>) => {
+      const task = say.busy("Import en cours")
+      try {
+        return await importAll(files, collectionId, (file, i) =>
+          task.update(files.length === 1 ? `Import de ${file.name}` : `Import de ${file.name}, ${i + 1} sur ${files.length}`))
+      } finally {
+        task.done()
+      }
+    },
     [...LISTS, "libraries"],
     (result) => result.skipped.length > 0 ? setRefused(result) : say(summary(result))
   )
@@ -163,9 +205,9 @@ export const useImport = (collectionId?: string, accept = ".excalidraw,.json,.zi
           <Dialog title={summary(refused)} onClose={() => setRefused(null)}>
             <div className="dialog-body">
               <p className="muted">{plural(refused.skipped.length, "élément laissé", "éléments laissés")} de côté :</p>
-              <ul className="skipped">
+              <ul className="list">
                 {refused.skipped.map((s, i) => (
-                  <li key={i}><strong>{s.name}</strong><span className="muted">{s.reason}</span></li>
+                  <li key={i}><span className="stack tight"><strong>{s.name}</strong><span className="muted small">{s.reason}</span></span></li>
                 ))}
               </ul>
               <div className="dialog-actions"><Button kind="primary" onClick={() => setRefused(null)}>Fermer</Button></div>

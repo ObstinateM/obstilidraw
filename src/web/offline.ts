@@ -22,13 +22,18 @@ export interface LocalFile {
 }
 
 interface Schema extends DBSchema {
-  queries: { key: string; value: { key: string; hash: ReadonlyArray<unknown>; data: unknown } }
+  queries: { key: string; value: { key: string; hash: ReadonlyArray<unknown>; data: unknown; shape?: number } }
   drawings: { key: string; value: LocalDrawing }
   files: { key: string; value: LocalFile; indexes: { drawing: string } }
   meta: { key: string; value: string }
 }
 
 const KEEP = 60
+/**
+ * Raise it when an answer kept on the device changes shape in `src/shared`:
+ * lists saved by an older version would otherwise break the page that reads them.
+ */
+const SHAPE = 2
 let opened: Promise<IDBPDatabase<Schema>> | null = null
 const db = () =>
   opened ??= openDB<Schema>("obstilidraw", 1, {
@@ -61,9 +66,9 @@ const changed = () => {
 
 export const saveQuery = (key: ReadonlyArray<unknown>, data: unknown) =>
   quietly(async () => {
-    await (await db()).put("queries", { key: JSON.stringify(key), hash: key, data })
+    await (await db()).put("queries", { key: JSON.stringify(key), hash: key, data, shape: SHAPE })
   }, undefined)
-export const savedQueries = () => quietly(async () => (await db()).getAll("queries"), [])
+export const savedQueries = () => quietly(async () => (await (await db()).getAll("queries")).filter((q) => q.shape === SHAPE), [])
 
 export const localDrawing = (id: string) => quietly(async () => (await db()).get("drawings", id), undefined)
 export const localDrawings = () => quietly(async () => (await db()).getAll("drawings"), [])

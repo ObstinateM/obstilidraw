@@ -53,7 +53,7 @@ export const Open = ({ children, guestName = null, id }: {
   }, [id, guestName, ready])
 
   if (opened !== undefined && session !== null && session.id === id) return children({ drawing: opened.drawing, session })
-  return query.isError ? <Empty title={query.error.message} /> : <Loading />
+  return query.isError ? <Empty title={query.error.message} /> : <Loading wide />
 }
 
 const REDRAW_EVERY = 80

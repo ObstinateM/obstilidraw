@@ -47,6 +47,7 @@ export const SearchBox = ({ onEnter }: { readonly onEnter?: () => void }) => {
         hidden
         icon="search"
         type="search"
+        shortcut="/"
         placeholder="Rechercher"
         value={value}
         onChange={(e) => {

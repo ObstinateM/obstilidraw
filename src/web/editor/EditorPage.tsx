@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { api, ApiError, run } from "../api.ts"
 import { localDrawing } from "../offline.ts"
-import { useMe } from "../queries.ts"
+import { client, drawings, useMe } from "../queries.ts"
 import { Empty, LinkButton, Loading } from "../ui.tsx"
 import type { Drawing, Element } from "../../shared/Domain.ts"
 import { mergeInto } from "../../shared/elements.ts"
@@ -44,7 +44,10 @@ export const EditorPage = () => {
   const { user } = useMe()
   // Read once: from then on the session keeps the drawing up to date.
   const opened = useQuery({ queryKey: ["open", id], queryFn: () => openDrawing(id), gcTime: 0, staleTime: Infinity, retry: false })
-  if (opened.isPending) return <Loading />
+  if (opened.isPending) {
+    const known = client.getQueryData(drawings.queryKey)?.find((d) => d.id === id)
+    return <Loading wide>{known === undefined ? undefined : <p className="muted">Ouverture de {known.title}</p>}</Loading>
+  }
   if (opened.isError) {
     return (
       <Empty title={opened.error.message}>

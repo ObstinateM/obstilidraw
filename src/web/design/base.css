@@ -1,0 +1,58 @@
+@font-face { font-family: Assistant; font-weight: 400; font-display: swap; src: url("/excalidraw/fonts/Assistant/Assistant-Regular.woff2") format("woff2"); }
+@font-face { font-family: Assistant; font-weight: 500; font-display: swap; src: url("/excalidraw/fonts/Assistant/Assistant-Medium.woff2") format("woff2"); }
+@font-face { font-family: Assistant; font-weight: 600; font-display: swap; src: url("/excalidraw/fonts/Assistant/Assistant-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: Assistant; font-weight: 700; font-display: swap; src: url("/excalidraw/fonts/Assistant/Assistant-Bold.woff2") format("woff2"); }
+@font-face { font-family: Hand; font-display: swap; src: url("/excalidraw/fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2") format("woff2"); }
+/* A system font stretched to the measures of ours, so that nothing moves when ours arrives. */
+@font-face { font-family: "Assistant fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 91.9%; ascent-override: 111%; descent-override: 31.5%; line-gap-override: 0%; }
+@font-face { font-family: "Hand fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 113.5%; ascent-override: 78.4%; descent-override: 32.6%; line-gap-override: 0%; }
+
+*, ::before, ::after { box-sizing: border-box; }
+html { height: 100%; -webkit-text-size-adjust: 100%; }
+/* A page that becomes longer than the window must not push everything to the left. */
+html:has(.app) { scrollbar-gutter: stable; }
+body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 400 var(--text-3)/1.5 var(--font); }
+#root { min-height: 100vh; min-height: 100dvh; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, a, label, select { -webkit-tap-highlight-color: transparent; }
+h1, h2, h3 { margin: 0; line-height: 1.25; font-weight: 700; }
+h1 { font-size: var(--text-8); }
+h2 { font-size: var(--text-5); }
+h3 { font-size: var(--text-4); }
+p { margin: 0; }
+a { color: var(--primary); transition: color var(--fast); }
+a:hover { color: var(--primary-hover); }
+code { font: var(--text-1) var(--mono); overflow-wrap: anywhere; }
+pre { margin: 0; overflow-x: auto; padding: var(--s4) var(--s5); border-radius: var(--radius); background: var(--mid); font: var(--text-2)/1.65 var(--mono); }
+mark { background: var(--found); color: var(--on-found); }
+::placeholder { color: var(--muted); opacity: 1; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* Layout helpers */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.muted { color: var(--muted); }
+.small { font-size: var(--text-2); }
+.hand { font-family: var(--hand); font-weight: 400; }
+.icon { flex: none; display: block; }
+.row { display: flex; align-items: center; gap: var(--s2); }
+.wrap { flex-wrap: wrap; }
+.push { margin-left: auto; }
+.stack { display: flex; flex-direction: column; gap: var(--s3); }
+.stack.tight { gap: var(--s2); }
+.grow { flex: 1; min-width: 0; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(.96) translateY(calc(var(--from, -1) * 4px)); } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes draw { from { stroke-dashoffset: 24; } }
+@keyframes breathe { 50% { opacity: .5; } }
+@keyframes ring { from { box-shadow: 0 0 0 0 var(--live); opacity: .7; } to { box-shadow: 0 0 0 6px var(--live); opacity: 0; } }
+@keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  /* Waiting has to stay visible, only calmer. */
+  .spin, .progress::after { animation-duration: 2s !important; animation-iteration-count: infinite !important; }
+}

@@ -6,7 +6,7 @@ import { date, plural } from "../format.ts"
 import { Icon } from "../icons.tsx"
 import { CopyButton, CopyField } from "../pages/parts.tsx"
 import { client, refresh } from "../queries.ts"
-import { Avatar, Button, Dialog, Field, Loading, Select, Toggle, useSay } from "../ui.tsx"
+import { Bones, Button, Dialog, Field, PersonLine, Select, Toggle, useSay } from "../ui.tsx"
 
 const LEVELS: ReadonlyArray<readonly [Access, string]> = [["read", "Lecture"], ["comment", "Commentaire"], ["edit", "Édition"], ["manage", "Gestion"]]
 type LinkAccess = ShareLink["access"]
@@ -60,6 +60,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   return (
     <section className="share-people">
       <form
+        className="copy-line"
         onSubmit={(e) => {
           e.preventDefault()
           void act(async () => {
@@ -81,16 +82,12 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
           <CopyField label="Adresse d'invitation" value={invited.url} done="Invitation copiée" />
         </div>
       )}
-      {list.isPending && <Loading />}
+      {list.isPending && <Bones rows={3} faces />}
       {list.isError && <p className="muted">{list.error.message}</p>}
-      <ul className="members">
+      <ul className="list">
         {direct.map((m) => (
           <li key={m.user.id}>
-            <Avatar person={m.user} size={34} />
-            <div className="grow">
-              <div className="clip">{m.user.id === user?.id ? `${m.user.name} (vous)` : m.user.name}</div>
-              <div className="muted small clip">{m.email}</div>
-            </div>
+            <PersonLine person={m.user.id === user?.id ? { ...m.user, name: `${m.user.name} (vous)` } : m.user} under={m.email} />
             {right(m)}
           </li>
         ))}
@@ -136,7 +133,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
       setPassword("")
     })
 
-  if (link.isPending) return <section className="share-link"><Loading /></section>
+  if (link.isPending) return <section className="share-link"><Bones rows={3} faces /></section>
   if (link.isError) return <section className="share-link"><p className="muted">{link.error.message}</p></section>
   const title = <h3 className="row"><Icon name="link" />Lien public</h3>
   if (current === null) {
@@ -153,7 +150,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
     <section className="share-link">
       {title}
       <Select label="Droit du lien" className="select full" value={current.access} disabled={busy} options={LINK_LEVELS} onPick={(v) => void save({ access: v as LinkAccess })} />
-      <div className="copy-field">
+      <div className="copy-line">
         <Field label="Adresse" hidden readOnly value={address} onFocus={(e) => e.target.select()} />
         <CopyButton text={address} done="Lien copié" />
       </div>
@@ -188,7 +185,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
         />
         {asking && (
           <form
-            className="copy-field"
+            className="copy-line"
             onSubmit={(e) => {
               e.preventDefault()
               void save({ password })

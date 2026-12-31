@@ -87,7 +87,7 @@ test("comments, mentions and threads", async ({ browser }) => {
   await alice.getByRole("button", { name: "Nouveau commentaire" }).click()
   await alice.getByRole("button", { name: "Choisir l'endroit du commentaire" }).click({ position: { x: 540, y: 450 } })
   await alice.getByRole("textbox", { name: "Nouveau commentaire" }).fill("On garde la règle, @Bo")
-  await alice.getByRole("button", { name: "Bob Durand" }).click()
+  await alice.getByRole("button", { name: "Bob Durand", exact: true }).click()
   await alice.getByRole("button", { name: "Envoyer" }).click()
   const thread = bob.locator("article").filter({ hasText: "On garde la règle, @Bob Durand" })
   await expect(thread).toBeVisible()

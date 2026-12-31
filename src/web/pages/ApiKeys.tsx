@@ -4,7 +4,7 @@ import type { ApiKey } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, capital } from "../format.ts"
 import { collections, refresh, useMe } from "../queries.ts"
-import { Ask, Button, Dialog, Field, Loading, Tag } from "../ui.tsx"
+import { Ask, Bones, Button, Dialog, Field, Tag } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { CopyButton, CopyField, PageHead, Problem, SelectField, Table } from "./parts.tsx"
 import { SettingsFrame } from "./SettingsFrame.tsx"
@@ -97,7 +97,7 @@ export const ApiKeysPage = () => {
       <PageHead title="API et MCP" actions={<Button kind="primary" icon="plus" onClick={() => setCreating(true)}>Créer une clé</Button>}>
         Vos scripts et vos assistants lisent et modifient les dessins, avec les droits de la clé.
       </PageHead>
-      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />)}
+      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones rows={3} />)}
       {all.data?.length === 0 && <p className="muted">Aucune clé pour l'instant.</p>}
       {all.data !== undefined && all.data.length > 0 && (
         <Table
@@ -118,21 +118,24 @@ export const ApiKeysPage = () => {
           }))}
         />
       )}
-      <div className="columns docs">
-        <section aria-labelledby="mcp">
-          <h2 id="mcp">Brancher un assistant</h2>
-          <pre>{snippet(instance.url, "VOTRE_CLÉ")}</pre>
-          <p className="muted">Outils : chercher, lire, capturer, créer, modifier un dessin.</p>
-        </section>
-        <section aria-labelledby="api">
-          <h2 id="api">Appeler l'API</h2>
-          <pre>{ROUTES}</pre>
-          <p className="muted">Chaque appel porte l'en-tête <code>Authorization: Bearer VOTRE_CLÉ</code>.</p>
-          <p>
-            <a href="/api/v1/docs">Documentation de l'API</a>, <a href="/api/v1/openapi.json">description OpenAPI complète</a>
-          </p>
-        </section>
-      </div>
+      {/* Under a list of unknown length: it comes with the list, or it would be pushed down. */}
+      {!all.isPending && (
+        <div className="columns docs">
+          <section aria-labelledby="mcp">
+            <h2 id="mcp">Brancher un assistant</h2>
+            <pre>{snippet(instance.url, "VOTRE_CLÉ")}</pre>
+            <p className="muted">Outils : chercher, lire, capturer, créer, modifier un dessin.</p>
+          </section>
+          <section aria-labelledby="api">
+            <h2 id="api">Appeler l'API</h2>
+            <pre>{ROUTES}</pre>
+            <p className="muted">Chaque appel porte l'en-tête <code>Authorization: Bearer VOTRE_CLÉ</code>.</p>
+            <p>
+              <a href="/api/v1/docs">Documentation de l'API</a>, <a href="/api/v1/openapi.json">description OpenAPI complète</a>
+            </p>
+          </section>
+        </div>
+      )}
       {creating && (
         <NewKey
           onClose={() => setCreating(false)}

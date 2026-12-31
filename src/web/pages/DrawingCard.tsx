@@ -1,14 +1,14 @@
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { allows, type Collection, type DrawingSummary } from "../../shared/Domain.ts"
+import { allows, type Collection, type DrawingSummary, type Person } from "../../shared/Domain.ts"
 import { api, run, urlOf } from "../api.ts"
 import { ago, plural } from "../format.ts"
 import { forgetDrawing, type LocalDrawing } from "../offline.ts"
 import { collections, refresh, useMe } from "../queries.ts"
 import { useTheme } from "../theme.ts"
 import { Ask, Avatars, Button, Dialog, Menu, type MenuItem, Tag, useSay } from "../ui.tsx"
-import { LISTS, titleOf, useChange, useMoveDrawing } from "./actions.tsx"
+import { editLists, LISTS, titleOf, useChange, useMoveDrawing } from "./actions.tsx"
 import { downloadAs, isWaiting, useSmall } from "./parts.tsx"
 import { Preview } from "./Preview.tsx"
 
@@ -17,12 +17,44 @@ export const DRAWING_TYPE = "application/x-obstilidraw-drawing"
 const Thumbnail = ({ drawing, local }: { readonly drawing: DrawingSummary; readonly local: LocalDrawing | undefined }) => {
   const dark = useTheme() === "dark"
   const [failed, setFailed] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
   const url = urlOf(`/drawings/${drawing.id}/thumbnail.png`, { rev: drawing.rev, dark: dark ? 1 : undefined })
   if (local?.isNew === true) {
     return local.elements.length > 0 && <Preview id={`${local.id}:${local.at}`} elements={local.elements.filter((e) => !e.isDeleted)} />
   }
-  return failed !== url && <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(url)} />
+  // Shown once it is complete. The previous picture stays meanwhile, so that an edit does not make the card blink.
+  return failed !== url && (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      draggable={false}
+      className={ready ? "arrived" : "arriving"}
+      onLoad={() => setReady(true)}
+      onError={() => setFailed(url)}
+    />
+  )
 }
+
+const names = (people: ReadonlyArray<Person>, me: string): string => {
+  const [first, ...rest] = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me)).map((p) => (p.id === me ? "vous" : p.name))
+  return rest.length === 0 ? first ?? "" : rest.length === 1 ? `${first} et ${rest[0]}` : `${first} et ${rest.length} autres`
+}
+
+/** Holds the place of a card while the list is on its way. */
+export const CardBones = ({ count = 8 }: { readonly count?: number }) => (
+  <div className="grid" role="status">
+    <span className="sr">Chargement</span>
+    {Array.from({ length: count }, (_, i) => (
+      <div key={i} className="card" aria-hidden="true">
+        <div className="bones">
+          <span className="sheet bone" />
+          <span className="card-foot"><span className="grow stack tight"><span className="bone line-1" /><span className="bone line-2" /></span></span>
+        </div>
+      </div>
+    ))}
+  </div>
+)
 
 const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly onClose: () => void }) => {
   const all = useQuery(collections)
@@ -67,8 +99,14 @@ const FORMATS = [
 ] as const
 
 const Export = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly onClose: () => void }) => {
+  const say = useSay()
   const save = useChange(
-    (format: string) => downloadAs(urlOf(`/drawings/${drawing.id}/export.${format}`), `${drawing.title}.${format}`), [], onClose
+    (format: string) => downloadAs(urlOf(`/drawings/${drawing.id}/export.${format}`), `${drawing.title}.${format}`),
+    [],
+    (_, format) => {
+      onClose()
+      say(`« ${drawing.title}.${format} » est dans vos téléchargements`)
+    }
   )
   return (
     <Dialog title={`Exporter ${titleOf(drawing)}`} onClose={onClose}>
@@ -99,15 +137,20 @@ export const DrawingCard = ({ drawing, local, under }: {
   const { user } = useMe()
   const say = useSay()
   const small = useSmall()
+  const navigate = useNavigate()
   const [dialog, setDialog] = useState<"rename" | "move" | "export" | "forget" | null>(null)
   const close = () => setDialog(null)
   const params = { id: drawing.id }
 
-  const restore = useChange(() => run(api.drawings.untrash({ params })), LISTS, () => say(`${titleOf(drawing)} est de retour`))
+  const restore = useChange(() => run(api.drawings.untrash({ params })), LISTS, () => say(`${titleOf(drawing)} est de retour`),
+    { busy: () => `Retour de ${titleOf(drawing)}` })
   const trash = useChange(() => run(api.drawings.trash({ params })), LISTS, () =>
-    say(`${titleOf(drawing)} est à la corbeille`, { label: "Annuler", run: () => restore.mutate() }))
+    say(`${titleOf(drawing)} est à la corbeille`, { label: "Annuler", run: () => restore.mutate() }), { now: () => editLists(drawing.id, null) })
   const copy = useChange(() => run(api.drawings.copy({ params })), LISTS, (made) =>
-    say(`${titleOf(made)} est dans ${made.collectionName}`))
+    say(`${titleOf(made)} est dans ${made.collectionName}`, {
+      label: "Ouvrir",
+      run: () => void navigate({ to: "/d/$id", params: { id: made.id }, search: {} })
+    }), { busy: () => `Copie de ${titleOf(drawing)}` })
 
   const onlyHere = local?.isNew === true
   const edits = allows(drawing.access, "edit")
@@ -121,15 +164,18 @@ export const DrawingCard = ({ drawing, local, under }: {
       ...(edits ? [{ label: "Mettre à la corbeille", icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : [])
     ]
 
-  const state = local !== undefined && isWaiting(local)
+  const live = drawing.live.length > 0
+  const waiting = local !== undefined && isWaiting(local)
+  const state = waiting
     ? "À envoyer"
-    : under ?? (drawing.live > 0
-      ? "Ouvert en ce moment"
+    : under ?? (live
+      ? `Ouvert par ${names(drawing.live, user.id)}`
       : small && local !== undefined ? "Disponible hors ligne" : `Modifié ${ago(drawing.updatedAt)}`)
 
   return (
     <article
-      className="card"
+      className={`card ${copy.isPending ? "busy" : ""}`}
+      style={{ viewTransitionName: `card-${drawing.id}` }}
       draggable={edits && !onlyHere}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAWING_TYPE, drawing.id)
@@ -137,14 +183,14 @@ export const DrawingCard = ({ drawing, local, under }: {
       }}
     >
       <Link to="/d/$id" params={params} search={{}} draggable={false}>
-        <span className="sheet"><Thumbnail drawing={drawing} local={local} /></span>
+        <span className="sheet lift"><Thumbnail drawing={drawing} local={local} /></span>
         <span className="card-foot">
           <span className="grow">
             <strong className="clip">{drawing.title}</strong>
-            <span className="muted small">{state}</span>
+            <span className={`small clip ${live && !waiting && under === undefined ? "state-live" : "muted"}`}>{state}</span>
           </span>
           {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "mention")}</Tag>}
-          <Avatars people={drawing.people} size={26} />
+          <Avatars people={drawing.people} live={drawing.live} size={26} max={3} note="Sur ce dessin en ce moment" />
         </span>
       </Link>
       <Menu label={`Actions sur ${titleOf(drawing)}`} items={items} />
@@ -155,7 +201,8 @@ export const DrawingCard = ({ drawing, local, under }: {
           initial={drawing.title}
           action="Renommer"
           onDone={async (title) => {
-            await run(api.drawings.update({ params, payload: { title } }))
+            const renamed = await run(api.drawings.update({ params, payload: { title } }))
+            editLists(drawing.id, { title: renamed.title })
             await refresh("drawings", "recent")
           }}
           onClose={close}

@@ -102,3 +102,47 @@ test("the workspace opens without a network", async ({ browser }) => {
   await alice.context().setOffline(false)
   await expect.poll(async () => (await call(alice, "GET", `/drawings/${id}`)).elements.length, { timeout: 20_000 }).toBe(2)
 })
+
+test("lists kept by an older version do not break the page", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  await drawing(alice, "Ancienne copie", [box(0, 0)])
+  await alice.goto(`/c/${(await call(alice, "GET", "/me")).personalCollectionId}`)
+  await expect(alice.getByRole("link", { name: /Ancienne copie/ })).toBeVisible()
+  await alice.waitForTimeout(500)
+  // As version 0.2.0 wrote them: `live` was a boolean, and nothing said which version it was.
+  const changed = await alice.evaluate(() =>
+    new Promise<number>((resolve, reject) => {
+      const asked = indexedDB.open("obstilidraw")
+      asked.onerror = () => reject(asked.error)
+      asked.onsuccess = () => {
+        const done = asked.result.transaction("queries", "readwrite")
+        const store = done.objectStore("queries")
+        const all = store.getAll()
+        let n = 0
+        all.onsuccess = () => {
+          for (const { shape: _, ...old } of all.result) {
+            if (old.key === '["drawings"]' || old.key === '["recent"]') {
+              old.data = old.data.map((d: object) => ({ ...d, live: true }))
+              n++
+            }
+            store.put(old)
+          }
+        }
+        done.oncomplete = () => {
+          asked.result.close()
+          resolve(n)
+        }
+      }
+    })
+  )
+  expect(changed).toBeGreaterThan(0)
+  await alice.route("**/api/v1/drawings*", async (route) => {
+    await new Promise((r) => setTimeout(r, 800))
+    await route.continue()
+  })
+  const errors: Array<string> = []
+  alice.on("pageerror", (e) => errors.push(e.message))
+  await alice.reload()
+  await expect(alice.getByRole("link", { name: /Ancienne copie/ })).toBeVisible()
+  expect(errors).toEqual([])
+})

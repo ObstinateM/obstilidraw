@@ -134,17 +134,28 @@ export const CopyButton = ({ text, done, label = "Copier", kind = "soft" }: {
   readonly kind?: "soft" | "primary"
 }) => {
   const say = useSay()
+  const [copied, setCopied] = useState(0)
+  useEffect(() => {
+    if (copied === 0) return
+    const timer = setTimeout(() => setCopied(0), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
   return (
     <Button
       kind={kind}
-      icon="copy"
       onClick={() =>
         copyText(text).then(
-          () => say(done),
+          () => {
+            setCopied((n) => n + 1)
+            say(done)
+          },
           () => say.error(new Error("Le navigateur a refusé la copie. Sélectionnez le texte et copiez-le à la main."))
         )}
     >
-      {label}
+      <span className="swap">
+        <span aria-hidden={copied > 0}><Icon name="copy" />{label}</span>
+        <span aria-hidden={copied === 0} className={copied > 0 ? "drawn" : ""}><Icon name="check" />Copié</span>
+      </span>
     </Button>
   )
 }

@@ -1,0 +1,68 @@
+/* Every value that the interface may use. docs/design.md says when to use which. */
+:root {
+  color-scheme: light;
+
+  /* Colours, named after their role */
+  --bg: #fff; --island: #fff; --paper: #fff;
+  --ink: #1b1b1f; --muted: #5c5c68; --line: #e4e3f0;
+  --primary: #6965db; --primary-hover: #5753d0; --on-primary: #fff;
+  --selected: #e0dfff; --on-selected: #030064;
+  --low: #ececf4; --low-hover: #e2e2ee; --hi: #f1f0ff; --mid: #f2f2f7;
+  --danger: #c92a2a; --danger-soft: #ffe3e3; --warn: #fceeca; --on-warn: #4a3600;
+  --good: #2b8a3e; --live: #2f9e44;
+  --found: #ffe066; --on-found: #16181d;
+  --shade: rgba(18, 18, 18, .28);
+  /* The same in both themes: they sit on colours that do not change. */
+  --on-avatar: #1b1b1f; --rim: #fff;
+  --toast: #1b1b1f; --on-toast: #fff; --toast-action: #c5c3ff; --toast-good: #8ce99a; --toast-bad: #a61e1e;
+  --laser: #f03e3e; --laser-glow: rgba(240, 62, 62, .4);
+
+  --shadow: 0 0 .93px rgba(0, 0, 0, .17), 0 0 3.13px rgba(0, 0, 0, .08), 0 7px 14px rgba(0, 0, 0, .05);
+  --shadow-lift: 0 0 .93px rgba(0, 0, 0, .17), 0 2px 5px rgba(0, 0, 0, .07), 0 12px 24px rgba(0, 0, 0, .09);
+  --shadow-dialog: 0 100px 80px rgba(0, 0, 0, .07), 0 42px 33px rgba(0, 0, 0, .05), 0 13px 10px rgba(0, 0, 0, .035);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%231b1b1f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+
+  /* Type */
+  --font: Assistant, "Assistant fallback", system-ui, sans-serif;
+  --hand: Hand, "Hand fallback", cursive;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-1: 13px; --text-2: 14px; --text-3: 15px; --text-4: 16px; --text-5: 18px;
+  --text-6: 20px; --text-7: 24px; --text-8: 28px; --text-9: 44px;
+
+  /* Space */
+  --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 32px; --s8: 48px; --s9: 64px;
+
+  /* Size of what is pressed, and of one line in a list */
+  --control-s: 32px; --control: 36px; --control-l: 44px; --row: 56px;
+
+  --radius-s: 6px; --radius: 8px; --radius-l: 12px;
+
+  /* Motion: fast answers the pointer, normal shows something, slow moves something large */
+  --fast: 110ms; --normal: 180ms; --slow: 280ms;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* Layers */
+  --z-bar: 20; --z-drawer: 50; --z-pop: 60; --z-toast: 100;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121212; --island: #232329; --paper: #121212;
+  --ink: #e3e3e8; --muted: #a9a8b5; --line: #363541;
+  --primary: #a8a5ff; --primary-hover: #bbb8ff; --on-primary: #121212;
+  --selected: #403e6a; --on-selected: #e0dfff;
+  --low: #2e2d39; --low-hover: #3a3947; --hi: #26253a; --mid: #1b1b20;
+  --danger: #ffa8a5; --danger-soft: #4b1f1f; --warn: #4a3b12; --on-warn: #fceeca;
+  --good: #8ce99a; --live: #51cf66;
+  --shade: rgba(0, 0, 0, .5);
+  --toast: #3a3947;
+  --shadow: 0 0 .93px rgba(0, 0, 0, .5), 0 0 3.13px rgba(0, 0, 0, .3), 0 7px 14px rgba(0, 0, 0, .25);
+  --shadow-lift: 0 0 .93px rgba(0, 0, 0, .5), 0 2px 5px rgba(0, 0, 0, .3), 0 12px 24px rgba(0, 0, 0, .4);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23e3e3e8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+/* Fingers need more room than a pointer. */
+@media (max-width: 800px) {
+  :root { --control-s: 44px; --control: 44px; --text-8: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --fast: 0ms; --normal: 0ms; --slow: 0ms; }
+}

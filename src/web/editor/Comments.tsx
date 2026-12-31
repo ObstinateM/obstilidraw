@@ -5,7 +5,7 @@ import { boxOf, fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
 import { ago } from "../format.ts"
 import { people as peopleQuery, refresh } from "../queries.ts"
-import { Avatar, Button, Empty, Loading, Select, useSay } from "../ui.tsx"
+import { Avatar, Bones, Button, Empty, Notice, Select, tip, useSay } from "../ui.tsx"
 import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView } from "./excalidraw.ts"
 
 /** Where a new thread goes. `placing`: the next tap on the drawing says where. */
@@ -57,7 +57,7 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
             className={`pin ${t.id === active ? "on" : ""} ${t.resolvedAt === null ? "" : "done"}`}
             style={{ ...place(view, p.x, p.y), background: author.color }}
             aria-label={`Fil de ${author.name}`}
-            title={t.comments[0]?.body}
+            {...tip(author.name, t.comments[0]?.body)}
             onClick={() => onPick(t.id)}
           >
             {author.name.charAt(0).toUpperCase()}
@@ -181,7 +181,7 @@ const Composer = ({ action, autoFocus = false, guestName, label, onCancel, onSen
           {found.map((p, i) => (
             <li key={p.id}>
               <button type="button" className={i === pick ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)}>
-                <Avatar person={p} size={24} />{p.name}
+                <Avatar person={p} size={24} named />{p.name}
               </button>
             </li>
           ))}
@@ -210,7 +210,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
   const [filter, setFilter] = useState("open")
   const people = usePeople(user !== null)
   const say = useSay()
-  if (threads.isPending) return online ? <Loading /> : <p className="muted">Les commentaires demandent une connexion.</p>
+  if (threads.isPending) return online ? <Bones rows={3} faces /> : <p className="muted">Les commentaires demandent une connexion.</p>
   if (threads.isError) return <p className="muted">{threads.error.message}</p>
   const all = threads.data
   const opened = all.filter((t) => t.resolvedAt === null)
@@ -222,7 +222,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
   // The thread on screen stays in the list whatever the filter: it may just have been resolved.
   const shown = (lists[filter] ?? opened).concat(all.filter((t) => t.id === active && !(lists[filter] ?? opened).includes(t))).toReversed()
   const name = guestName === null ? {} : { guestName }
-  const attempt = (job: Promise<unknown>) => job.then(() => refresh("threads", "drawings"), say.error)
+  const attempt = (job: Promise<unknown>, done: string) => job.then(() => refresh("threads", "drawings")).then(() => say(done), say.error)
 
   return (
     <>
@@ -236,7 +236,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
         />
         {mayComment && <Button icon="plus" aria-label="Nouveau commentaire" className={draft === null ? "" : "on"} onClick={() => onDraft(draft === null ? { placing: true } : null)} />}
       </div>
-      {draft?.placing === true && <p className="hint">Touchez le dessin à l'endroit à commenter.</p>}
+      {draft?.placing === true && <Notice>Touchez le dessin à l'endroit à commenter.</Notice>}
       {draft?.placing === false && (
         <article className="thread on">
           <Composer
@@ -268,7 +268,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
         <article key={t.id} className={`thread ${t.id === active ? "on" : ""}`}>
           {t.comments.map((c) => (
             <div key={c.id} className="comment">
-              <Avatar person={c.author} size={32} />
+              <Avatar person={c.author} size={32} named />
               <div className="grow">
                 <div className="small"><strong>{c.author.name}</strong> <span className="muted">{c.guest ? "sans compte, " : ""}{ago(c.createdAt)}</span></div>
                 <Body text={c.body} people={people} />
@@ -294,7 +294,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
                   <div className="row">
                     <Button
                       icon={t.resolvedAt === null ? "check" : "undo"}
-                      onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: t.id }, payload: { resolved: t.resolvedAt === null } })))}
+                      onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: t.id }, payload: { resolved: t.resolvedAt === null } })), t.resolvedAt === null ? "Fil résolu" : "Fil rouvert")}
                     >
                       {t.resolvedAt === null ? "Résoudre" : "Rouvrir"}
                     </Button>
@@ -303,7 +303,7 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
                         kind="ghost"
                         icon="trash"
                         aria-label="Supprimer le fil"
-                        onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: t.id } }))).then(() => onActive(null))}
+                        onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: t.id } })), "Fil supprimé").then(() => onActive(null))}
                       />
                     )}
                   </div>

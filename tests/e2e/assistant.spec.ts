@@ -11,6 +11,9 @@ test("text to diagram: a proposal, kept or not", async ({ browser }) => {
   await alice.getByRole("complementary", { name: "Assistant" }).getByRole("button", { name: "Dessiner" }).click()
   await expect(alice.getByText("Proposition prête")).toBeVisible()
   await expect(alice.locator(".proposal svg")).toBeVisible()
+  // In the middle of the screen, clear of the tools, wherever the drawing was.
+  await expect.poll(async () => (await alice.locator(".proposal").boundingBox())!.y).toBeGreaterThan(80)
+  await expect(alice.locator(".proposal")).toBeInViewport({ ratio: 1 })
   await alice.screenshot({ path: "test-results/proposal.png" })
   expect(await elementsOf(alice, id)).toHaveLength(1)
 

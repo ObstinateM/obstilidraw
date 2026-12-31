@@ -3,7 +3,7 @@ import { useState } from "react"
 import type { AiSettings } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { client, useMe } from "../queries.ts"
-import { Button, Field, Loading, Tag, useSay } from "../ui.tsx"
+import { Bones, Button, Field, Tag, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { PageHead, Problem, SelectField } from "./parts.tsx"
 import { SettingsFrame } from "./SettingsFrame.tsx"
@@ -96,7 +96,7 @@ const Scoped = ({ scope }: { readonly scope: Scope }) => {
       </div>
       <p className="muted">{text}</p>
       {settings.data === undefined
-        ? settings.isError ? <Problem error={settings.error} retry={settings.refetch} /> : <Loading />
+        ? settings.isError ? <Problem error={settings.error} retry={settings.refetch} /> : <Bones rows={5} />
         : <Form key={settings.data === null ? "none" : "saved"} scope={scope} saved={settings.data} />}
     </section>
   )

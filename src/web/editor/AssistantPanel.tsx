@@ -10,7 +10,7 @@ import { plural } from "../format.ts"
 import { CopyButton } from "../pages/parts.tsx"
 import { me } from "../queries.ts"
 import { useTheme } from "../theme.ts"
-import { Button, Empty, LinkButton, Select, useSay } from "../ui.tsx"
+import { Button, Empty, LinkButton, Segments, Select, useSay } from "../ui.tsx"
 import { cloneElements, type ExcalidrawImperativeAPI, fromExcalidraw, loadFonts, place, toExcalidraw, useView } from "./excalidraw.ts"
 
 const KINDS = [["flowchart", "Organigramme"], ["sequence", "Séquence"], ["er", "Entités et relations"], ["state", "États"]] as const
@@ -93,7 +93,9 @@ const Diagram = ({ api, onShow }: { readonly api: ExcalidrawImperativeAPI; reado
     try {
       const next = await propose(api, prompt.trim(), kind)
       setProposed(next)
-      api.setViewport({ target: toExcalidraw(next.elements), fit: "scale-down" })
+      // Its place, not its elements: the editor ignores those that are not in the drawing yet.
+      const target = bounds(next.elements)
+      if (target !== null) api.setViewport({ target, fit: "scale-down", offsets: { top: 110, bottom: 70, left: 20, right: 20 } })
     } catch (error) {
       say.error(error)
     } finally {
@@ -229,10 +231,7 @@ export const AssistantPanel = ({ api, onShow, onTab, tab }: {
   }
   return (
     <>
-      <div className="segments" role="group" aria-label="Outil de l'assistant">
-        <button type="button" aria-pressed={tab === "diagram"} onClick={() => onTab("diagram")}>Texte vers dessin</button>
-        <button type="button" aria-pressed={tab === "code"} onClick={() => onTab("code")}>Maquette vers code</button>
-      </div>
+      <Segments label="Outil de l'assistant" value={tab} options={[["diagram", "Texte vers dessin"], ["code", "Maquette vers code"]]} onPick={onTab} />
       {tab === "diagram" ? <Diagram api={api} onShow={onShow} /> : <Code api={api} />}
       <p className="muted small panel-foot">
         Le texte et la sélection partent chez le fournisseur choisi. <Link to="/reglages/ia">Utiliser ma clé</Link>

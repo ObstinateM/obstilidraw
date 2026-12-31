@@ -13,9 +13,10 @@ import { Icon, type IconName } from "../icons.tsx"
 import { flush, holdDrawing } from "../offline.ts"
 import { client, refresh, threads as threadsQuery } from "../queries.ts"
 import { setTheme, useTheme } from "../theme.ts"
-import { Ask, Avatars, Button, Empty, LinkButton, Loading, Tag, useSay } from "../ui.tsx"
+import { Ask, Button, Empty, LinkButton, Loading, Tag, tip, useSay } from "../ui.tsx"
 import { AssistantPanel } from "./AssistantPanel.tsx"
 import { CommentsPanel, type Draft, Pins } from "./Comments.tsx"
+import { crowdOf, Faces, FollowFrame, useArrivals, useFollow } from "./Crowd.tsx"
 import type { Opened } from "./EditorPage.tsx"
 import "./editor.css"
 import { cursorId, type ExcalidrawImperativeAPI, filesOf, filesRecord, fromExcalidraw, loadFonts, toExcalidraw, whenLoaded } from "./excalidraw.ts"
@@ -58,7 +59,7 @@ export const Editor = (props: Props) => {
       on = false
     }
   }, [drawing])
-  return files === null ? <Loading /> : <Board {...props} files={files} />
+  return files === null ? <Loading wide /> : <Board {...props} files={files} />
 }
 
 const useWidth = () => {
@@ -73,13 +74,36 @@ const useWidth = () => {
   return [ref, width] as const
 }
 
+/** Says "Enregistré" for a moment when the last edit is on disk, then only shows the tick. */
 const State = ({ status, pending }: { readonly status: Status; readonly pending: number }) => {
-  if (status === "saved") return <span className="state" title="Enregistré"><Icon name="check" size={16} /><span className="sr">Enregistré</span></span>
+  const [just, setJust] = useState(false)
+  const before = useRef(status)
+  useEffect(() => {
+    const landed = status === "saved" && (before.current === "saving" || before.current === "offline")
+    before.current = status
+    setJust(landed)
+    if (!landed) return
+    const timer = setTimeout(() => setJust(false), 1600)
+    return () => clearTimeout(timer)
+  }, [status])
   if (status === "offline") {
     return <Tag tone="warn">{pending > 0 ? `Hors ligne, ${plural(pending, "élément")} à envoyer` : "Hors ligne"}</Tag>
   }
   if (status === "denied") return <Tag tone="warn">Accès retiré</Tag>
-  return <span className="state" title="Enregistrement"><span className="spin" /><span className="sr">Enregistrement en cours</span></span>
+  if (status === "saved") {
+    return (
+      <span className={`state ${just ? "drawn" : ""}`} {...tip("Enregistré", "Chaque modification est gardée sur le serveur")}>
+        <Icon name="check" size={18} />
+        <span className={just ? "state-text" : "sr"}>Enregistré</span>
+      </span>
+    )
+  }
+  return (
+    <span className="state" {...tip(status === "connecting" ? "Connexion au serveur" : "Enregistrement")}>
+      <span className="spin" />
+      <span className="sr">Enregistrement en cours</span>
+    </span>
+  )
 }
 
 const Board = ({ element, files, guestName = null, mode, opened, startPanel, thread, user }: Props & { readonly files: ReadonlyArray<BinaryFileData> }) => {
@@ -273,11 +297,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
 
   // Around the canvas
 
-  const others = state.peers.filter((p) => p.id !== state.you?.id)
-  const crowd = useMemo(() => {
-    const seen = new Map(others.map((p) => [p.userId ?? p.id, { id: p.id, name: p.name, color: p.color }]))
-    return Array.from(seen.values())
-  }, [others])
+  const { peers, you } = state
+  const crowd = useMemo(() => crowdOf(peers, you), [peers, you])
+  const connected = state.status === "saved" || state.status === "saving"
+  useArrivals(crowd, connected && mode !== "embed")
+  const following = useFollow(api, session, crowd)
   const list = useQuery({ ...threadsQuery(drawing.id), enabled: mode !== "embed" && !opened.isNew })
   const open = (name: PanelName | null) => {
     setPanel(name)
@@ -290,6 +314,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
   const rename = async (name: string) => {
     if (!meta.current.isNew) await run(server.drawings.update({ params: { id: drawing.id }, payload: { title: name } }))
     setTitle(name)
+    say(`Le dessin s'appelle « ${name} »`)
     await refresh("drawings", "recent")
   }
   const leave = () => void navigate({ to: "/c/$id", params: { id: drawing.collectionId } })
@@ -306,10 +331,10 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
   const available = PANELS.filter(([name]) =>
     name === "commentaires" ? mode !== "embed" : mode === "full" && (name === "historique" || editable) && !opened.isNew
   )
-  const following = state.live !== null && state.live.presenter.id !== state.you?.id
+  const watched = state.live !== null && state.live.presenter.id !== state.you?.id
   const actions = (
     <div className="editor-actions">
-      {crowd.length > 0 && <Avatars people={crowd} max={3} />}
+      <Faces crowd={crowd} following={following} />
       {mode === "full" && !narrow && panel === null && (
         <LinkButton to="/d/$id/presenter" params={{ id: drawing.id }} icon="play">Présenter</LinkButton>
       )}
@@ -336,6 +361,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           <h1 className="clip">{title}</h1>
           <State status={state.status} pending={state.pending} />
           <span className="push" />
+          <Faces crowd={crowd} following={following} max={width < 480 ? 1 : 3} />
           {available.some(([n]) => n === "commentaires") && <Button icon="chat" aria-label="Commentaires" onClick={() => open("commentaires")} />}
           {mode === "full" && editable && <Button kind="primary" icon="share" aria-label="Partager" onClick={() => setSharing(true)} />}
           {mode === "full" && <Button icon="side" aria-label="Ouvrir le panneau" onClick={() => open(editable ? "formes" : "historique")} />}
@@ -401,7 +427,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
             )}
             <h1 className="clip">
               {editable && mode === "full"
-                ? <button type="button" title="Renommer" onClick={() => setRenaming(true)}>{title}</button>
+                ? <button type="button" {...tip("Renommer")} onClick={() => setRenaming(true)}>{title}</button>
                 : title}
             </h1>
             {editable || state.status === "offline" ? <State status={state.status} pending={state.pending} /> : null}
@@ -426,8 +452,9 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           />
         )}
         {over}
-        {following && over === null && (
-          <div className="editor-live" role="status">
+        {over === null && <FollowFrame following={following} />}
+        {watched && over === null && following.person === null && (
+          <div className="floating" role="status">
             <span><strong>{state.live?.presenter.name}</strong> présente ce dessin</span>
             {currentLink() === null
               ? <LinkButton to="/d/$id/suivre" params={{ id: drawing.id }} kind="primary">Suivre</LinkButton>
@@ -460,7 +487,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
               }}
               draft={draft}
               onDraft={setDraft}
-              online={state.status === "saved" || state.status === "saving"}
+              online={connected}
             />
           )}
           {panel === "historique" && (

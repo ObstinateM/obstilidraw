@@ -7,7 +7,7 @@ import { api, run, urlOf } from "../api.ts"
 import { plural } from "../format.ts"
 import { collections, people } from "../queries.ts"
 import { useTheme } from "../theme.ts"
-import { Avatar, Empty, LinkButton, Loading, Select } from "../ui.tsx"
+import { Avatar, Empty, LinkButton, Select } from "../ui.tsx"
 import { PageHead, Problem, useSmall } from "./parts.tsx"
 import { SearchBox } from "./SearchBox.tsx"
 
@@ -50,7 +50,7 @@ const Picture = ({ hit, q }: { readonly hit: SearchHit; readonly q: string }) =>
     : urlOf(`/drawings/${hit.drawingId}/crop.png`, { element: hit.elementId, rev: hit.rev, dark })
   return (
     <Link to="/d/$id" params={{ id: hit.drawingId }} search={{ element: hit.elementId ?? undefined }} className="hit">
-      <span className={`crop ${hit.kind}`}>
+      <span className={`crop lift ${hit.kind}`}>
         {failed ? <span className="muted">{hit.text}</span> : <img src={url} alt={hit.kind === "text" ? hit.text : ""} loading="lazy" onError={() => setFailed(true)} />}
       </span>
       <strong className="clip">{hit.kind === "title" ? <Marked text={hit.title} q={q} /> : hit.title}</strong>
@@ -61,13 +61,20 @@ const Picture = ({ hit, q }: { readonly hit: SearchHit; readonly q: string }) =>
 
 const Remark = ({ hit, q }: { readonly hit: SearchHit; readonly q: string }) => (
   <li>
-    {hit.author !== null && <Avatar person={hit.author} size={34} />}
+    {hit.author !== null && <Avatar person={hit.author} size={34} named />}
     <div className="grow">
       <strong>Commentaire de {hit.author?.name ?? "quelqu'un"}, {hit.title}</strong>
       <div className="muted"><Marked text={hit.text} q={q} /></div>
     </div>
     <LinkButton to="/d/$id" params={{ id: hit.drawingId }} search={{ panneau: "commentaires" }}>Ouvrir</LinkButton>
   </li>
+)
+
+const HitBones = () => (
+  <div className="hits bones" role="status">
+    <span className="sr">Recherche en cours</span>
+    {["a", "b", "c"].map((k) => <span key={k} className="stack tight" aria-hidden="true"><span className="crop bone" /><span className="bone line-1" /></span>)}
+  </div>
 )
 
 export const SearchPage = () => {
@@ -119,7 +126,7 @@ export const SearchPage = () => {
       </div>
       {!enough && <Empty title="Tapez au moins deux lettres" />}
       {enough && found.isError && <Problem error={found.error} retry={found.refetch} />}
-      {enough && found.isPending && <Loading />}
+      {enough && found.isPending && <HitBones />}
       {hits?.length === 0 && !found.isError && (
         <Empty title="Rien ne correspond"><p>Essayez un mot plus court, ou enlevez un filtre.</p></Empty>
       )}
@@ -131,7 +138,7 @@ export const SearchPage = () => {
             </div>
           )}
           {remarks.length > 0 && (
-            <ul className="remarks">
+            <ul className="list">
               {remarks.map((h, i) => <Remark key={i} hit={h} q={q} />)}
             </ul>
           )}

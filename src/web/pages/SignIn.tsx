@@ -6,7 +6,7 @@ import { api, ApiError, raw, run } from "../api.ts"
 import { date, plural } from "../format.ts"
 import { Icon, Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
-import { Button, Field, Loading } from "../ui.tsx"
+import { Button, Field, Loading, Notice } from "../ui.tsx"
 import { useTitle } from "./parts.tsx"
 import "./pages.css"
 
@@ -81,9 +81,9 @@ const PasswordForm = ({ action, extra = {}, fields, send, to }: {
         }
       }}
     >
-      {problem !== null && <p className="refusal" role="alert">{problem}</p>}
       {fields.map((f, i) => <Field key={f.label} required autoFocus={i === 0 && f.readOnly !== true} {...f} />)}
       <Button type="submit" kind="primary" busy={busy}>{send}</Button>
+      {problem !== null && <Notice tone="warn">{problem}</Notice>}
     </form>
   )
 }
@@ -92,7 +92,7 @@ const PasswordForm = ({ action, extra = {}, fields, send, to }: {
 const Leave = ({ to }: { readonly to: string }) => {
   const router = useRouter()
   useEffect(() => router.history.replace(to), [router, to])
-  return <Loading />
+  return <Loading wide />
 }
 
 export const SignInPage = () => {
@@ -100,7 +100,7 @@ export const SignInPage = () => {
   const { refus, to } = signInRoute.useSearch()
   const known = useQuery(me)
   const path = localPath(to)
-  if (known.isPending) return <Loading />
+  if (known.isPending) return <Loading wide />
   if (known.data?.user != null && refus === undefined) return <Leave to={path} />
   const instance = known.data?.instance
   if (instance?.setup === true) {
@@ -116,9 +116,9 @@ export const SignInPage = () => {
     <Frame foot={instance && `Instance ${instance.name}`}>
       <h1>Dessinez à plusieurs, chez vous.</h1>
       {refus !== undefined && (
-        <p className="refusal" role="alert">{REFUSALS[refus] ?? "La connexion n'a pas abouti. Recommencez."}</p>
+        <Notice tone="warn">{REFUSALS[refus] ?? "La connexion n'a pas abouti. Recommencez."}</Notice>
       )}
-      {instance === undefined && <p className="refusal" role="alert">{known.error?.message ?? "Le serveur est injoignable."}</p>}
+      {instance === undefined && <Notice tone="warn">{known.error?.message ?? "Le serveur est injoignable."}</Notice>}
       {instance?.passwords === true && (
         <>
           <PasswordForm action="/auth/password" extra={{ invite: null }} fields={[EMAIL, PASSWORD]} send="Se connecter" to={path} />
@@ -163,7 +163,7 @@ export const InvitationPage = () => {
     queryFn: () => run(api.people.showInvite({ params: { token } })),
     staleTime: Infinity
   })
-  if (invite.isPending || known.isPending) return <Loading />
+  if (invite.isPending || known.isPending) return <Loading wide />
   const instance = known.data?.instance
   if (invite.isError) {
     const gone = invite.error instanceof ApiError && invite.error.kind === "NotFound"

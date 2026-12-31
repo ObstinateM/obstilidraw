@@ -203,7 +203,7 @@ const Speaker = ({ drawing, session }: Opened) => {
       </Aside>
     )
   }
-  if (!floor.presenting && !floor.lost) return <Loading />
+  if (!floor.presenting && !floor.lost) return <Loading wide />
 
   const copy = async () => {
     try {

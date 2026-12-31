@@ -7,9 +7,9 @@ import { plural } from "../format.ts"
 import { Icon } from "../icons.tsx"
 import type { LocalDrawing } from "../offline.ts"
 import { collections, drawings, recent, refresh } from "../queries.ts"
-import { Ask, Button, Empty, Loading, Menu, type MenuItem, Select, useSay } from "../ui.tsx"
+import { Ask, Button, Empty, glide, Menu, type MenuItem, Select, useSay } from "../ui.tsx"
 import { homeCollection, rememberCollection, useImport, useNewDrawing } from "./actions.tsx"
-import { DrawingCard } from "./DrawingCard.tsx"
+import { CardBones, DrawingCard } from "./DrawingCard.tsx"
 import { Problem, useLocalDrawings, useSmall, useTitle } from "./parts.tsx"
 import { ShareCollection } from "./ShareCollection.tsx"
 
@@ -28,7 +28,7 @@ const useSort = () => {
   const [sort, setSort] = useState(() => asSort(localStorage.getItem(SORT_KEY)))
   return [sort, (value: string) => {
     localStorage.setItem(SORT_KEY, value)
-    setSort(asSort(value))
+    glide(() => setSort(asSort(value)))
   }] as const
 }
 
@@ -57,7 +57,7 @@ const Grid = ({ all, local, under }: {
 
 export const Home = () => {
   const all = useQuery(collections)
-  if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />
+  if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <main className="main"><CardBones /></main>
   const home = homeCollection(all.data)
   return home === undefined
     ? <Empty title="Aucune collection ne vous est ouverte"><p>Demandez à un admin de vous ajouter à l'une d'elles.</p></Empty>
@@ -71,13 +71,13 @@ export const SharedPage = () => {
   const [sort, setSort] = useSort()
   if (all === undefined || mine.data === undefined) {
     const failed = error ?? mine.error
-    return failed === null ? <Loading /> : <Problem error={failed} retry={() => Promise.all([refetch(), mine.refetch()])} />
+    return failed === null ? <main className="main"><CardBones /></main> : <Problem error={failed} retry={() => Promise.all([refetch(), mine.refetch()])} />
   }
   const open = new Set(mine.data.map((c) => c.id))
   const shown = all.filter((d) => !open.has(d.collectionId)).sort(ORDER[sort])
   return (
     <main className="main">
-      <header className="head">
+      <header className="page-head">
         <div>
           <h1>Partagés avec moi</h1>
           <p>Des dessins isolés, dont la collection ne vous est pas ouverte</p>
@@ -181,7 +181,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
   )
 
   const body = (): ReactNode => {
-    if (shown === undefined) return error === null ? <Loading /> : <Problem error={error} retry={refetch} />
+    if (shown === undefined) return error === null ? <CardBones /> : <Problem error={error} retry={refetch} />
     if (shown.length > 0) return <Grid all={shown} local={local} />
     return (
       <Empty title="Aucun dessin ici pour l'instant">
@@ -197,7 +197,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
 
   return (
     <main className={`main ${drop.over ? "dropping" : ""}`} {...drop.handlers}>
-      <header className="head collection-head">
+      <header className="page-head collection-head">
         <div className="grow">
           <div className="collection-title">
             {small && <Icon name="down" />}
@@ -218,7 +218,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
       {body()}
       {small && <OtherCollections all={others} />}
       {small && edits && <div className="bottom-action">{newDrawing}</div>}
-      {elsewhere.length > 0 && (
+      {shown !== undefined && elsewhere.length > 0 && (
         <section aria-labelledby="elsewhere">
           <h2 id="elsewhere" className="section-title">Ouverts récemment ailleurs</h2>
           <Grid all={elsewhere} local={local} under={(d) => d.collectionName} />
@@ -265,7 +265,7 @@ export const CollectionPage = () => {
   if (collection !== undefined) {
     return <CollectionView key={id} collection={collection} others={(all.data ?? []).filter((c) => c.id !== id)} />
   }
-  if (all.isFetching) return <Loading />
+  if (all.isFetching) return <main className="main"><CardBones /></main>
   if (all.isError) return <Problem error={all.error} retry={all.refetch} />
   return (
     <Empty title="Cette collection n'existe pas ou ne vous est pas ouverte">

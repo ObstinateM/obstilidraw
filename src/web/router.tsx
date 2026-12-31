@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router"
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useRouterState } from "@tanstack/react-router"
 import { ApiError, setLink } from "./api.ts"
 import { belongsTo } from "./offline.ts"
 import { client, me } from "./queries.ts"
@@ -11,7 +11,17 @@ const Lost = ({ error }: { readonly error?: unknown }) => (
   </Empty>
 )
 
-const root = createRootRoute({ component: Outlet, notFoundComponent: () => <Lost />, errorComponent: Lost })
+/** The thin line at the top while the next page is on its way. */
+const Root = () => {
+  const moving = useRouterState({ select: (s) => s.isLoading })
+  return (
+    <>
+      {moving && <div className="progress" />}
+      <Outlet />
+    </>
+  )
+}
+const root = createRootRoute({ component: Root, notFoundComponent: () => <Lost />, errorComponent: Lost })
 
 /** Everything behind the sign-in. Offline, the last known identity is enough to open the application. */
 const signedIn = createRoute({

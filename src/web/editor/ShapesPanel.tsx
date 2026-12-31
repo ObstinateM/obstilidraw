@@ -7,7 +7,7 @@ import { fold } from "../../shared/elements.ts"
 import { api as server, run } from "../api.ts"
 import { client, libraries as librariesQuery, refresh } from "../queries.ts"
 import { useTheme } from "../theme.ts"
-import { Ask, Button, Empty, Field, LinkButton, Loading, Select, Tag, useSay } from "../ui.tsx"
+import { Ask, Bones, Button, Empty, Field, LinkButton, Select, Tag, tip, useSay } from "../ui.tsx"
 import { centre, cloneElements, type ExcalidrawImperativeAPI, fromExcalidraw, loadFonts, toExcalidraw } from "./excalidraw.ts"
 
 const MINE = "Mes formes"
@@ -50,8 +50,8 @@ export const ShapePicture = ({ item }: { readonly item: LibraryItem }) => {
 const Shape = ({ api, item }: { readonly api: ExcalidrawImperativeAPI; readonly item: LibraryItem }) => (
   <button
     type="button"
-    className="shape"
-    title={item.name}
+    className="shape lift"
+    {...tip(item.name, "Cliquez, ou glissez-la sur le dessin")}
     draggable
     onDragStart={(e) => {
       // The canvas reads this type itself, and drops the shape under the pointer.
@@ -76,6 +76,7 @@ const Shape = ({ api, item }: { readonly api: ExcalidrawImperativeAPI; readonly 
 
 const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeAPI; readonly libraries: ReadonlyArray<Library>; readonly onClose: () => void }) => {
   const mine = libraries.filter((l) => l.mine || l.shared)
+  const say = useSay()
   const [target, setTarget] = useState(mine[0]?.id ?? "")
   return (
     <Ask
@@ -92,6 +93,7 @@ const Keep = ({ api, libraries, onClose }: { readonly api: ExcalidrawImperativeA
         if (target === "") await run(server.libraries.create({ payload: { name: MINE, items: [item] } }))
         else await run(server.libraries.addItem({ params: { id: target }, payload: item }))
         await refresh("libraries")
+        say(`« ${name} » est gardée`)
       }}
       onClose={onClose}
     />
@@ -103,7 +105,7 @@ export const ShapesPanel = ({ api }: { readonly api: ExcalidrawImperativeAPI }) 
   const [q, setQ] = useState("")
   const [keeping, setKeeping] = useState(false)
   const say = useSay()
-  if (list.isPending) return <Loading />
+  if (list.isPending) return <Bones rows={3} />
   if (list.isError) return <p className="muted">{list.error.message}</p>
   const wanted = fold(q.trim())
   const shown = list.data

@@ -4,7 +4,7 @@ import { allows, type Library, type LibraryItem } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { cloneElements } from "../editor/excalidraw.ts"
 import { collections, libraries, refresh, useMe } from "../queries.ts"
-import { Ask, Button, Dialog, Empty, Loading, Menu, Tag, useSay } from "../ui.tsx"
+import { Ask, Button, Dialog, Empty, Menu, Tag, useSay } from "../ui.tsx"
 import { homeCollection, useChange, useImport, useNewDrawing } from "./actions.tsx"
 import { PageHead, Problem, saveBlob } from "./parts.tsx"
 import { Preview, repaired } from "./Preview.tsx"
@@ -88,6 +88,13 @@ const Shape = ({ item, library, edits, onClose }: {
   )
 }
 
+const ShapeBones = () => (
+  <div className="series bones" role="status">
+    <span className="sr">Chargement</span>
+    <div className="shape-grid" aria-hidden="true">{["a", "b", "c", "d"].map((k) => <span key={k} className="bone shape-bone" />)}</div>
+  </div>
+)
+
 const Series = ({ library }: { readonly library: Library }) => {
   const { user } = useMe()
   const say = useSay()
@@ -129,7 +136,7 @@ const Series = ({ library }: { readonly library: Library }) => {
         : (
           <div className="shape-grid">
             {library.items.map((item) => (
-              <button key={item.id} type="button" onClick={() => setShape(item)}>
+              <button key={item.id} type="button" className="lift" onClick={() => setShape(item)}>
                 <Preview id={item.id} elements={item.elements} />
                 <span className="clip">{nameOf(item)}</span>
               </button>
@@ -191,7 +198,7 @@ export const ShapesPage = () => {
       <PageHead title="Formes" echo actions={actions}>
         Retrouvez-les dans l'éditeur, ou cliquez sur une forme pour l'essayer.
       </PageHead>
-      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />)}
+      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <ShapeBones />)}
       {all.data?.length === 0 && (
         <Empty title="Aucune forme pour l'instant">
           <p>Créez une série puis gardez-y des formes depuis l'éditeur, ou importez un fichier .excalidrawlib.</p>

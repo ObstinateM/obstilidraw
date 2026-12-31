@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import type { DrawingSummary } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, daysLeft, plural } from "../format.ts"
 import { refresh, trash, useMe } from "../queries.ts"
-import { Ask, Button, Empty, Loading, useSay } from "../ui.tsx"
+import { Ask, Button, Empty, Bones, useSay } from "../ui.tsx"
 import { LISTS, titleOf, useChange } from "./actions.tsx"
 import { PageHead, Problem, Table } from "./parts.tsx"
 
@@ -13,10 +14,14 @@ const KEPT_DAYS = 30
 export const TrashPage = () => {
   const { user } = useMe()
   const say = useSay()
+  const navigate = useNavigate()
   const all = useQuery(trash)
   const [doomed, setDoomed] = useState<DrawingSummary | "all" | null>(null)
   const restore = useChange((d: DrawingSummary) => run(api.drawings.untrash({ params: { id: d.id } })), LISTS, (_, d) =>
-    say(`${titleOf(d)} est de retour dans ${d.collectionName}`))
+    say(`${titleOf(d)} est de retour dans ${d.collectionName}`, {
+      label: "Ouvrir",
+      run: () => void navigate({ to: "/d/$id", params: { id: d.id }, search: {} })
+    }))
   const rows = all.data ?? []
   const who = (d: DrawingSummary) => (d.deletedBy === null ? "" : `${d.deletedBy.id === user.id ? "Vous" : d.deletedBy.name}, `)
   const fromOthers = rows.some((d) => d.deletedBy !== null && d.deletedBy.id !== user.id)
@@ -26,11 +31,11 @@ export const TrashPage = () => {
       <PageHead
         title="Corbeille"
         echo
-        actions={rows.length > 0 && <Button kind="danger" icon="trash" onClick={() => setDoomed("all")}>Vider la corbeille</Button>}
+        actions={<Button kind="danger" icon="trash" disabled={rows.length === 0} onClick={() => setDoomed("all")}>Vider la corbeille</Button>}
       >
         Un dessin supprimé reste ici {KEPT_DAYS} jours, puis disparaît avec son historique.
       </PageHead>
-      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />)}
+      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones />)}
       {all.data?.length === 0 && <Empty title="La corbeille est vide" />}
       {rows.length > 0 && (
         <Table
@@ -80,6 +85,7 @@ export const TrashPage = () => {
           onDone={async () => {
             await run(api.drawings.destroy({ params: { id: doomed.id } }))
             await refresh(...LISTS)
+            say(`${titleOf(doomed)} est supprimé`)
           }}
           onClose={() => setDoomed(null)}
         />

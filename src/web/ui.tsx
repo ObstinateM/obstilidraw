@@ -1,7 +1,7 @@
 import { Link, type LinkProps } from "@tanstack/react-router"
 import {
   type ButtonHTMLAttributes, createContext, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
-  useContext, useEffect, useId, useRef, useState
+  useContext, useEffect, useId, useLayoutEffect, useRef, useState
 } from "react"
 import { createPortal } from "react-dom"
 import type { Person } from "../shared/Domain.ts"
@@ -9,19 +9,23 @@ import { Icon, type IconName } from "./icons.tsx"
 
 type Kind = "primary" | "soft" | "ghost" | "danger"
 
+/** What the bubble of `Tips` says about an element: a few words, and a second line when it helps. */
+export const tip = (text: string | undefined, note?: string) => ({ "data-tip": text, "data-note": note })
+
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly kind?: Kind
   readonly icon?: IconName
   readonly busy?: boolean
 }
-/** Without children, give it an aria-label: it becomes a square icon button. */
-export const Button = ({ kind = "soft", icon, busy = false, children, className = "", disabled, ...rest }: ButtonProps) => (
+/** Without children, give it an aria-label: it becomes a square icon button, and the label its bubble. */
+export const Button = ({ kind = "soft", icon, busy = false, children, className = "", disabled, title, ...rest }: ButtonProps) => (
   <button
     type="button"
+    {...tip(title ?? (children === undefined ? rest["aria-label"] : undefined))}
     {...rest}
-    title={rest.title ?? (children === undefined ? rest["aria-label"] : undefined)}
     disabled={disabled === true || busy}
-    className={`btn ${kind} ${children === undefined ? "square" : ""} ${className}`}
+    aria-busy={busy || undefined}
+    className={`btn ${kind} ${children === undefined ? "square" : ""} ${busy && icon === undefined ? "covered" : ""} ${className}`}
   >
     {busy ? <span className="spin" aria-hidden="true" /> : icon !== undefined && <Icon name={icon} />}
     {children !== undefined && <span>{children}</span>}
@@ -36,34 +40,216 @@ export const LinkButton = (
     readonly children?: ReactNode
   }
 ) => (
-  <Link {...link} aria-label={label} title={label} className={`btn ${kind} ${children === undefined ? "square" : ""}`}>
+  <Link {...link} aria-label={label} {...tip(label)} className={`btn ${kind} ${children === undefined ? "square" : ""}`}>
     {icon !== undefined && <Icon name={icon} />}
     {children !== undefined && <span>{children}</span>}
   </Link>
 )
 
-export const Avatar = ({ person, size = 30 }: { readonly person: Pick<Person, "name" | "color">; readonly size?: number }) => (
+/** `note`: what this person is doing. `live`: they are there right now. `named`: their name is written next to it. */
+export const Avatar = ({ person, size = 30, live = false, note, named = false }: {
+  readonly person: Pick<Person, "name" | "color">
+  readonly size?: number
+  readonly live?: boolean
+  readonly note?: string | undefined
+  readonly named?: boolean
+}) => (
   <span
-    className="avatar"
-    title={person.name}
+    {...(named ? { "aria-hidden": true } : { role: "img", "aria-label": person.name, ...tip(person.name, note) })}
+    className={`avatar ${live ? "live" : ""}`}
     style={{ width: size, height: size, background: person.color, fontSize: Math.max(12, Math.round(size * 0.4)) }}
   >
     {Array.from(person.name.trim())[0]?.toUpperCase() ?? "?"}
   </span>
 )
-export const Avatars = ({ people, size = 30, max = 4 }: { readonly people: ReadonlyArray<Person>; readonly size?: number; readonly max?: number }) => (
-  <span className="avatars">
-    {people.slice(0, max).map((p) => <Avatar key={p.id} person={p} size={size} />)}
-    {people.length > max && <span className="avatar more" style={{ width: size, height: size }}>+{people.length - max}</span>}
+/** The people in `live` come first and wear a green dot. */
+export const Avatars = ({ people, live = [], size = 30, max = 4, note }: {
+  readonly people: ReadonlyArray<Person>
+  readonly live?: ReadonlyArray<Person>
+  readonly size?: number
+  readonly max?: number
+  /** Said of those who are there. */
+  readonly note?: string
+}) => {
+  const there = new Set(live.map((p) => p.id))
+  const all = [...live, ...people.filter((p) => !there.has(p.id))]
+  const rest = all.slice(max)
+  return (
+    <span className="avatars">
+      {all.slice(0, max).map((p) => <Avatar key={p.id} person={p} size={size} live={there.has(p.id)} note={there.has(p.id) ? note : undefined} />)}
+      {rest.length > 0 && (
+        <span className="avatar more" {...tip(rest.map((p) => p.name).join(", "))} style={{ width: size, height: size }}>+{rest.length}</span>
+      )}
+    </span>
+  )
+}
+/** Somebody in a list: face, name, and one line about them. */
+export const PersonLine = ({ person, under, size = 34, live = false }: {
+  readonly person: Pick<Person, "name" | "color">
+  readonly under?: ReactNode
+  readonly size?: number
+  readonly live?: boolean
+}) => (
+  <span className="person grow">
+    <Avatar person={person} size={size} live={live} named />
+    <span className="grow">
+      <span className="clip">{person.name}</span>
+      {under !== undefined && <span className="muted small clip">{under}</span>}
+    </span>
   </span>
 )
 
+/** Puts `box` against `anchor`, below when there is room, and always inside the window. */
+const place = (box: HTMLElement, anchor: Element, align: "start" | "centre" | "end", gap = 6) => {
+  const a = anchor.getBoundingClientRect()
+  const { offsetHeight: height, offsetWidth: width } = box
+  const under = a.bottom + gap + height <= innerHeight - 8 || a.top < height + gap
+  const left = align === "start" ? a.left : align === "end" ? a.right - width : a.left + a.width / 2 - width / 2
+  box.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`
+  box.style.top = `${under ? Math.min(a.bottom + gap, Math.max(8, innerHeight - height - 8)) : a.top - gap - height}px`
+  box.style.setProperty("--from", under ? "-1" : "1")
+}
+
+const TIP_AFTER = 400
+/** One bubble for the whole application: it shows the `tip` of whatever is under the pointer or has the focus. */
+const Tips = () => {
+  const box = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState<{ readonly at: Element; readonly text: string; readonly note: string | null } | null>(null)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let current: Element | null = null
+    let closed = 0
+    const hide = () => {
+      clearTimeout(timer)
+      current = null
+      setShown((was) => {
+        if (was !== null) closed = Date.now()
+        return null
+      })
+    }
+    const look = (e: Event) => {
+      const at = e.target instanceof Element ? e.target.closest("[data-tip]") : null
+      if (at === current && at !== null) return
+      hide()
+      const text = at?.getAttribute("data-tip") ?? null
+      if (at === null || text === null) return
+      current = at
+      // From one icon to the next, the answer comes at once.
+      timer = setTimeout(() => at.isConnected && setShown({ at, text, note: at.getAttribute("data-note") }), Date.now() - closed < 300 ? 0 : TIP_AFTER)
+    }
+    const over = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") look(e)
+    }
+    const focus = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.matches(":focus-visible")) look(e)
+    }
+    document.addEventListener("pointerover", over)
+    document.addEventListener("focusin", focus)
+    const gone = ["pointerdown", "keydown", "scroll", "focusout", "dragstart"] as const
+    for (const name of gone) document.addEventListener(name, hide, true)
+    document.documentElement.addEventListener("pointerleave", hide)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener("pointerover", over)
+      document.removeEventListener("focusin", focus)
+      for (const name of gone) document.removeEventListener(name, hide, true)
+      document.documentElement.removeEventListener("pointerleave", hide)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (box.current === null || shown === null) return
+    box.current.showPopover()
+    place(box.current, shown.at, "centre")
+  }, [shown])
+  if (shown === null) return null
+  return (
+    // Screen readers already hear the label of the element itself.
+    <div ref={box} key={shown.text} popover="manual" className="tip" aria-hidden="true">
+      {shown.text}
+      {shown.note !== null && <small>{shown.note}</small>}
+    </div>
+  )
+}
+
+/** A button whose card opens as soon as the pointer rests on it, and with a click for fingers and keyboards. */
+export const HoverCard = ({ label, className = "", children, card }: {
+  readonly label: string
+  readonly className?: string
+  readonly children: ReactNode
+  readonly card: ReactNode
+}) => {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLSpanElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const soon = (next: boolean, wait: number) => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setOpen(next), wait)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useLayoutEffect(() => {
+    if (!open || box.current === null || root.current === null) return
+    box.current.showPopover()
+    place(box.current, root.current, "start")
+    const outside = (e: Event) => {
+      if (!(e.target instanceof Node && root.current?.contains(e.target))) setOpen(false)
+    }
+    document.addEventListener("pointerdown", outside)
+    return () => document.removeEventListener("pointerdown", outside)
+  }, [open])
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the pointer, the button inside does the same
+    <span
+      ref={root}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "touch") soon(true, 140)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "touch") soon(false, 220)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        className={className}
+        aria-label={label}
+        aria-expanded={open}
+        onClick={() => {
+          clearTimeout(timer.current)
+          // The pointer has usually opened it already: a click must not close it under the hand.
+          setOpen(true)
+        }}
+      >
+        {children}
+      </button>
+      {open && (
+        <div
+          ref={box}
+          popover="manual"
+          role="group"
+          aria-label={label}
+          className="card-pop"
+          onClickCapture={(e) => {
+            if (e.target instanceof Element && e.target.closest("a") !== null) setOpen(false)
+          }}
+        >
+          {card}
+        </div>
+      )}
+    </span>
+  )
+}
+
 export const Field = (
-  { label, hidden = false, icon, hint, ...input }: InputHTMLAttributes<HTMLInputElement> & {
+  { label, hidden = false, icon, hint, shortcut, ...input }: InputHTMLAttributes<HTMLInputElement> & {
     readonly label: string
     readonly hidden?: boolean
     readonly icon?: IconName
     readonly hint?: string
+    /** The key that brings the focus here, shown inside. Whoever renders the field listens to it. */
+    readonly shortcut?: string
   }
 ) => {
   const id = useId()
@@ -73,6 +259,7 @@ export const Field = (
       <span className="field-box">
         {icon !== undefined && <Icon name={icon} />}
         <input id={id} {...input} />
+        {shortcut !== undefined && <span className="kbd" aria-hidden="true">{shortcut}</span>}
       </span>
       {hint !== undefined && <small>{hint}</small>}
     </div>
@@ -86,7 +273,7 @@ export const Select = (
     readonly onPick: (value: string) => void
   }
 ) => (
-  <select aria-label={label} className="select" {...rest} onChange={(e) => onPick(e.target.value)}>
+  <select aria-label={label} className="select" {...rest} title={undefined} {...tip(rest.title)} onChange={(e) => onPick(e.target.value)}>
     {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
   </select>
 )
@@ -107,6 +294,23 @@ export const Toggle = (
     <span>{label}</span>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
   </label>
+)
+
+/** A choice between two or three views, all of them in sight. */
+export const Segments = <A extends string>({ label, value, options, onPick }: {
+  readonly label: string
+  readonly value: A
+  readonly options: ReadonlyArray<readonly [value: A, text: string]>
+  readonly onPick: (value: A) => void
+}) => (
+  <div className="segments" role="group" aria-label={label}>
+    {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>{text}</button>)}
+  </div>
+)
+
+/** A sentence that explains (`info`), warns or refuses, next to what it is about. */
+export const Notice = ({ tone = "info", children }: { readonly tone?: "info" | "warn" | "bad"; readonly children: ReactNode }) => (
+  <p className={`notice ${tone}`} role={tone === "info" ? undefined : "alert"}>{children}</p>
 )
 
 export const Dialog = (
@@ -163,52 +367,51 @@ export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
   readonly icon?: IconName
   readonly kind?: Kind
 }) => {
-  const [at, setAt] = useState<{ top: number; right: number } | null>(null)
-  const button = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLSpanElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (at === null) return
-    list.current?.querySelector("button")?.focus()
+  useLayoutEffect(() => {
+    if (!open || list.current === null || anchor.current === null) return
+    const opener = anchor.current.querySelector("button")
+    place(list.current, anchor.current, "end", 4)
+    list.current.querySelector("button")?.focus({ preventScroll: true })
     const close = (e: Event) => {
-      if (!(e.target instanceof Node && list.current?.contains(e.target))) setAt(null)
+      if (!(e.target instanceof Node && list.current?.contains(e.target))) setOpen(false)
     }
     window.addEventListener("pointerdown", close)
     window.addEventListener("scroll", close, true)
     return () => {
       window.removeEventListener("pointerdown", close)
       window.removeEventListener("scroll", close, true)
+      // The focus goes back where it came from, unless it has already gone elsewhere.
+      if (document.activeElement === document.body) opener?.focus({ preventScroll: true })
     }
-  }, [at])
+  }, [open])
   return (
-    <span ref={button} className="menu-anchor">
+    <span ref={anchor} className="menu-anchor">
       <Button
         kind={kind}
         icon={icon}
         aria-label={label}
         aria-haspopup="menu"
-        aria-expanded={at !== null}
+        aria-expanded={open}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          const box = button.current!.getBoundingClientRect()
-          const height = items.length * 38 + 16
-          setAt(at === null
-            ? { top: box.bottom + height > innerHeight ? Math.max(8, box.top - height) : box.bottom + 4, right: innerWidth - box.right }
-            : null)
+          setOpen(!open)
         }}
       />
-      {at !== null && createPortal(
+      {open && createPortal(
         <div
           ref={list}
           role="menu"
           className="menu"
-          style={at}
           onKeyDown={(e) => {
             e.stopPropagation()
             const all = Array.from(list.current?.querySelectorAll("button") ?? [])
             const i = all.indexOf(document.activeElement as HTMLButtonElement)
-            if (e.key === "Escape") setAt(null)
+            if (e.key === "Escape" || e.key === "Tab") setOpen(false)
             if (e.key === "ArrowDown") all[(i + 1) % all.length]?.focus()
             if (e.key === "ArrowUp") all[(i - 1 + all.length) % all.length]?.focus()
           }}
@@ -220,7 +423,7 @@ export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
               role="menuitem"
               className={item.danger === true ? "danger" : ""}
               onClick={() => {
-                setAt(null)
+                setOpen(false)
                 item.onPick()
               }}
             >
@@ -241,65 +444,160 @@ export const Empty = ({ title, children }: { readonly title: string; readonly ch
     {children}
   </div>
 )
-export const Loading = () => <div className="loading" role="status"><span className="spin" /><span className="sr">Chargement</span></div>
+/** `wide`: alone on the page. When the shape of what comes is known, use `Bones` instead: nothing moves on arrival. */
+export const Loading = ({ wide = false, children }: { readonly wide?: boolean; readonly children?: ReactNode }) => (
+  <div className={`loading ${wide ? "page-wide" : ""}`} role="status">
+    <span className="spin" />
+    {children ?? <span className="sr">Chargement</span>}
+  </div>
+)
+/** Grey shapes in the place of a list that is on its way, one row high each like the real ones. */
+export const Bones = ({ rows = 4, faces = false }: { readonly rows?: number; readonly faces?: boolean }) => (
+  <div className="bones" role="status">
+    <span className="sr">Chargement</span>
+    <ul className="list" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i}>
+          {faces && <span className="bone disc" />}
+          <span className="grow stack tight"><span className="bone line-1" /><span className="bone line-2" /></span>
+        </li>
+      ))}
+    </ul>
+  </div>
+)
 
+type Tone = "done" | "bad" | "busy"
+interface Action {
+  readonly label: string
+  readonly run: () => void
+}
 interface Toast {
   readonly id: number
   readonly text: string
-  readonly bad: boolean
-  readonly action?: { readonly label: string; readonly run: () => void } | undefined
+  readonly tone: Tone
+  readonly action?: Action | undefined
+}
+/** A task on its way. It ends with `done` or `fail`, in the same place on the screen. */
+interface Task {
+  readonly update: (text: string) => void
+  readonly done: (text?: string, action?: Action) => void
+  readonly fail: (error: unknown) => void
 }
 interface Say {
-  (text: string, action?: Toast["action"]): void
+  (text: string, action?: Action): void
   readonly error: (error: unknown) => void
+  readonly busy: (text: string) => Task
 }
 const Toasts = createContext<Say | null>(null)
 
-/** Short messages at the bottom of the screen: `say("Lien copié")`, `say.error(e)`. */
+/** Short messages at the bottom of the screen: `say("Lien copié")`, `say.error(e)`, `say.busy("Copie en cours")`. */
 export const useSay = (): Say => useContext(Toasts)!
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : "Quelque chose a échoué.")
+/** A task shorter than this is over before anybody could read about it. */
+const BUSY_AFTER = 350
+
+const ToastLine = ({ toast, onGone }: { readonly toast: Toast; readonly onGone: () => void }) => {
+  const [held, setHeld] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const { action, text, tone } = toast
+  const gone = useRef(onGone)
+  gone.current = onGone
+  useEffect(() => {
+    if (toast.tone === "busy" || held) return
+    const timer = setTimeout(() => setLeaving(true), toast.tone === "bad" || toast.action !== undefined ? 8000 : 4000)
+    return () => clearTimeout(timer)
+  }, [toast, held])
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => gone.current(), 180)
+    return () => clearTimeout(timer)
+  }, [leaving])
+  return (
+    <div
+      className={`toast ${tone} ${leaving ? "leaving" : ""}`}
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+    >
+      {tone === "busy" ? <span className="spin" /> : <Icon name={tone === "bad" ? "warn" : "check"} />}
+      <span>{text}</span>
+      {action !== undefined && (
+        <button
+          type="button"
+          onClick={() => {
+            action.run()
+            setLeaving(true)
+          }}
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export const ToastProvider = ({ children }: { readonly children: ReactNode }) => {
   const [toasts, setToasts] = useState<ReadonlyArray<Toast>>([])
   const [say] = useState<Say>(() => {
     let next = 0
-    const push = (text: string, bad: boolean, action?: Toast["action"]) => {
-      const id = next++
-      setToasts((all) => [...all.slice(-2), { id, text, bad, action }])
-      setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), bad || action !== undefined ? 8000 : 4000)
-    }
-    return Object.assign((text: string, action?: Toast["action"]) => push(text, false, action), {
-      error: (error: unknown) => push(error instanceof Error ? error.message : "Quelque chose a échoué.", true)
+    const put = (toast: Toast) =>
+      setToasts((all) => all.some((t) => t.id === toast.id) ? all.map((t) => (t.id === toast.id ? toast : t)) : [...all.slice(-2), toast])
+    const drop = (id: number) => setToasts((all) => all.filter((t) => t.id !== id))
+    return Object.assign((text: string, action?: Action) => put({ id: next++, text, tone: "done", action }), {
+      error: (error: unknown) => put({ id: next++, text: reason(error), tone: "bad" }),
+      busy: (first: string): Task => {
+        const id = next++
+        let text = first
+        let shown = false
+        const timer = setTimeout(() => {
+          shown = true
+          put({ id, text, tone: "busy" })
+        }, BUSY_AFTER)
+        const end = (toast: Omit<Toast, "id"> | null) => {
+          clearTimeout(timer)
+          if (toast === null) drop(id)
+          else put({ id, ...toast })
+        }
+        return {
+          update: (now) => {
+            text = now
+            if (shown) put({ id, text, tone: "busy" })
+          },
+          done: (over, action) => end(over === undefined ? null : { text: over, tone: "done", action }),
+          fail: (error) => end({ text: reason(error), tone: "bad" })
+        }
+      }
     })
   })
-  const shown = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const under = useRef<Element | null>(null)
   // A modal dialog covers the whole page: only a popover opened after it stays readable.
   useEffect(() => {
-    shown.current?.hidePopover()
-    if (toasts.length > 0) shown.current?.showPopover()
+    const dialog = Array.from(document.querySelectorAll("dialog[open]")).at(-1) ?? null
+    const open = box.current?.matches(":popover-open") === true
+    if (open && (toasts.length === 0 || dialog !== under.current)) box.current?.hidePopover()
+    if (toasts.length > 0 && (!open || dialog !== under.current)) box.current?.showPopover()
+    under.current = dialog
   }, [toasts])
   return (
     <Toasts.Provider value={say}>
       {children}
-      <div ref={shown} popover="manual" className="toasts" role="status">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.bad ? "bad" : ""}`}>
-            <span>{t.text}</span>
-            {t.action !== undefined && (
-              <button
-                type="button"
-                onClick={() => {
-                  t.action?.run()
-                  setToasts((all) => all.filter((x) => x.id !== t.id))
-                }}
-              >
-                {t.action.label}
-              </button>
-            )}
-          </div>
-        ))}
+      <div ref={box} popover="manual" className="toasts" role="status">
+        {toasts.map((t) => <ToastLine key={t.id} toast={t} onGone={() => setToasts((all) => all.filter((x) => x.id !== t.id))} />)}
       </div>
+      <Tips />
     </Toasts.Provider>
   )
+}
+
+/** Changes a list on the page and lets the browser slide each card to its new place. */
+export const glide = (change: () => void) => {
+  if (document.startViewTransition === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches) return change()
+  document.startViewTransition(async () => {
+    change()
+    // React and the query cache both wait for the end of the current task before drawing.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }).finished.catch(() => {})
 }
 
 /** Asks for one line of text, or for a yes when `field` is absent. */

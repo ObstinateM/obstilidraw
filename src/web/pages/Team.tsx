@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import type { Invite, Role } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { ago, capital, plural } from "../format.ts"
-import { collections, useMe } from "../queries.ts"
-import { Avatar, Button, Dialog, Empty, Field, Loading, Menu, Select, Tag, useSay } from "../ui.tsx"
+import { collections, presence, useMe } from "../queries.ts"
+import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { CopyField, PageHead, Problem, ROLES, SelectField, Table } from "./parts.tsx"
 
@@ -83,9 +83,9 @@ const Pending = ({ onLink }: { readonly onLink: (invite: Invite) => void }) => {
   return (
     <section className="pending" aria-labelledby="pending">
       <h2 id="pending">Invitations en attente</h2>
-      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />)}
+      {all.data === undefined && (all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />)}
       {all.data?.length === 0 && <p className="muted">Aucune invitation en attente.</p>}
-      <ul className="people-list">
+      <ul className="list">
         {all.data?.map((i) => (
           <li key={i.id}>
             <div className="grow">
@@ -112,7 +112,8 @@ const Roles = () => (
   </section>
 )
 
-const People = () => {
+/** `children`: under a table of unknown length, they come with it. */
+const People = ({ children }: { readonly children: ReactNode }) => {
   const { instance, user: me } = useMe()
   const say = useSay()
   const [link, setLink] = useState<{ readonly name: string; readonly url: string } | null>(null)
@@ -121,6 +122,7 @@ const People = () => {
     [],
     ({ url }, { name }) => setLink({ name, url })
   )
+  const online = new Set((useQuery(presence).data ?? []).map((p) => p.id))
   const all = useQuery({ queryKey: ["users"], queryFn: () => run(api.people.users()) })
   const change = useChange(
     ({ id, ...payload }: { readonly id: string; readonly name: string; readonly role?: Role; readonly disabled?: boolean }) =>
@@ -129,7 +131,7 @@ const People = () => {
     (_, { disabled, name, role }) =>
       say(role !== undefined ? `${name} : rôle ${ROLES[role]}` : disabled === true ? `Le compte de ${name} est désactivé` : `Le compte de ${name} est réactivé`)
   )
-  if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />
+  if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />
   return (
     <>
     {link !== null && <ResetLink {...link} onClose={() => setLink(null)} />}
@@ -140,8 +142,8 @@ const People = () => {
         key: u.id,
         faded: u.disabled,
         cells: [
-          <span key="who" className="row who">
-            <Avatar person={u} size={34} />
+          <span key="who" className="person who">
+            <Avatar person={u} size={34} live={online.has(u.id)} named />
             <span className="grow">
               <span className="row">{u.name}{u.disabled && <Tag tone="neutral">Désactivé</Tag>}</span>
               <span className="muted small">{u.email}</span>
@@ -157,7 +159,7 @@ const People = () => {
             onPick={(role) => change.mutate({ id: u.id, name: u.name, role: asRole(role) })}
           />,
           u.role === "admin" ? "Toutes" : u.collections.length === 0 ? "Aucune" : u.collections.join(", "),
-          u.lastSeenAt === null ? "Jamais" : capital(ago(u.lastSeenAt)),
+          online.has(u.id) ? "En ligne" : u.lastSeenAt === null ? "Jamais" : capital(ago(u.lastSeenAt)),
           u.id !== me.id && (
             <Menu
               key="menu"
@@ -175,6 +177,7 @@ const People = () => {
         ]
       }))}
     />
+    {children}
     </>
   )
 }
@@ -189,11 +192,12 @@ export const TeamPage = () => {
       <PageHead title="Équipe" echo actions={<Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Inviter</Button>}>
         Le rôle vaut pour toute l'instance. Chaque collection peut ensuite ouvrir ou fermer ses droits.
       </PageHead>
-      <People />
-      <div className="columns team-foot">
-        <Pending onLink={setLink} />
-        <Roles />
-      </div>
+      <People>
+        <div className="columns team-foot">
+          <Pending onLink={setLink} />
+          <Roles />
+        </div>
+      </People>
       {inviting && (
         <NewInvite
           onClose={() => setInviting(false)}

@@ -3,7 +3,7 @@ import { useState } from "react"
 import { allows, type Collection, type Member } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { people, useMe } from "../queries.ts"
-import { Avatar, Button, Dialog, Field, Loading, Select } from "../ui.tsx"
+import { Bones, Button, Dialog, Field, PersonLine, Select } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { Problem, RIGHTS, SelectField } from "./parts.tsx"
 
@@ -85,17 +85,13 @@ export const ShareCollection = ({ collection, onClose }: { readonly collection: 
             <Button type="submit" kind="primary" busy={set.isPending} disabled={added === ""}>Ajouter</Button>
           </form>
         )}
-        {members.isPending && <Loading />}
+        {members.isPending && <Bones rows={3} faces />}
         {members.isError && <Problem error={members.error} retry={members.refetch} />}
         {members.data !== undefined && (
-          <ul className="people-list">
+          <ul className="list">
             {members.data.map((m) => (
               <li key={m.user.id}>
-                <Avatar person={m.user} size={34} />
-                <div className="grow">
-                  <div className="clip">{m.user.id === user.id ? `${m.user.name} (vous)` : m.user.name}</div>
-                  <div className="muted small clip">{m.email}</div>
-                </div>
+                <PersonLine person={m.user.id === user.id ? { ...m.user, name: `${m.user.name} (vous)` } : m.user} under={m.email} />
                 {right(m)}
               </li>
             ))}

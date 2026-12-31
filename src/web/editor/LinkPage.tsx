@@ -4,7 +4,7 @@ import { lazy, type ReactNode, Suspense, useState } from "react"
 import { api, ApiError, raw, run, setLink } from "../api.ts"
 import { Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
-import { Button, Empty, Field, LinkButton, Loading } from "../ui.tsx"
+import { Button, Empty, Field, LinkButton, Loading, Notice } from "../ui.tsx"
 import { Editor } from "./Editor.tsx"
 import type { Opened } from "./EditorPage.tsx"
 
@@ -39,8 +39,8 @@ const Password = ({ onOpen, token }: { readonly token: string; readonly onOpen: 
       <h1 className="hand">Ce dessin est protégé</h1>
       <p className="muted">La personne qui vous a envoyé le lien connaît le mot de passe.</p>
       <Field label="Mot de passe" type="password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
-      {problem !== "" && <p role="alert" className="problem">{problem}</p>}
       <Button type="submit" kind="primary" className="big" busy={busy}>Ouvrir le dessin</Button>
+      {problem !== "" && <Notice tone="bad">{problem}</Notice>}
     </form>
   )
 }
@@ -74,7 +74,7 @@ const Gate = ({ children, quiet = false, token }: { readonly token: string; read
   const link = useQuery({ queryKey: ["open-link", token], queryFn: () => run(api.sharing.openLink({ params: { token } })), staleTime: Infinity, retry: false })
   const who = useQuery(me)
   const [name, setName] = useState(() => localStorage.getItem(NAME))
-  if (link.isPending || who.isPending) return <Loading />
+  if (link.isPending || who.isPending) return <Loading wide />
   if (link.isError) {
     const gone = link.error instanceof ApiError && link.error.kind === "NotFound"
     return (
@@ -108,7 +108,7 @@ const Board = ({ drawingId, fil, guestName, mode, panneau }: Entered & { readonl
     staleTime: Infinity,
     retry: false
   })
-  if (opened.isPending) return <Loading />
+  if (opened.isPending) return <Loading wide />
   if (opened.isError) return <Empty title={opened.error.message} />
   return <Editor opened={opened.data} user={user} mode={mode} guestName={guestName} startPanel={panneau} thread={fil} />
 }
@@ -126,7 +126,7 @@ export const LinkFollowPage = () => {
   return (
     <Gate key={token} token={token}>
       {({ drawingId, guestName }) => (
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<Loading wide />}>
           <Follow
             id={drawingId}
             guestName={guestName}

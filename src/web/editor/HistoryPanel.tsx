@@ -10,7 +10,7 @@ import { moment } from "../format.ts"
 import { Icon } from "../icons.tsx"
 import { refresh, versions as versionsQuery } from "../queries.ts"
 import { useTheme } from "../theme.ts"
-import { Ask, Button, Loading, useSay } from "../ui.tsx"
+import { Ask, Bones, Button, Loading, useSay } from "../ui.tsx"
 import { type ExcalidrawImperativeAPI, filesOf, filesRecord, place, toExcalidraw, useView, whenLoaded } from "./excalidraw.ts"
 import type { Session } from "./session.ts"
 
@@ -38,7 +38,7 @@ const Preview = ({ drawingId, version }: { readonly drawingId: string; readonly 
   const marks = all ? [] : version.elements.filter((e) => (added.has(e.id) || changed.has(e.id)) && e["containerId"] == null)
   return (
     <div className="over">
-      {files === null ? <Loading /> : (
+      {files === null ? <Loading wide /> : (
         <Excalidraw
           onExcalidrawAPI={onApi}
           langCode="fr-FR"
@@ -88,7 +88,7 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
     if (picked === null) onShow(null)
     else if (version.data !== undefined) onShow(<Preview key={version.data.id} drawingId={drawing.id} version={version.data} />)
   }, [picked, version.data, drawing.id, onShow])
-  if (list.isPending) return <Loading />
+  if (list.isPending) return <Bones rows={6} />
   if (list.isError) return <p className="muted">{list.error.message}</p>
 
   const attempt = async (job: () => Promise<unknown>) => {

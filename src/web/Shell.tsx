@@ -11,9 +11,9 @@ import { DRAWING_TYPE } from "./pages/DrawingCard.tsx"
 import { isWaiting, ROLES, useLocalDrawings } from "./pages/parts.tsx"
 import { SearchBox } from "./pages/SearchBox.tsx"
 import { NewCollection } from "./pages/ShareCollection.tsx"
-import { collections, drawings, useMe, useOnline } from "./queries.ts"
+import { collections, drawings, presence, useMe, useOnline } from "./queries.ts"
 import { setTheme, useTheme } from "./theme.ts"
-import { Ask, Avatar, Button, Menu, useSay } from "./ui.tsx"
+import { Ask, Avatar, Avatars, Button, HoverCard, Menu, PersonLine, tip, useSay } from "./ui.tsx"
 import "./pages/pages.css"
 
 const TITLES: ReadonlyArray<readonly [path: string, title: string]> = [
@@ -44,7 +44,7 @@ const CollectionLink = ({ collection }: { readonly collection: Collection }) => 
     >
       <Icon name={collection.personal ? "lock" : "frame"} />
       <span className="grow clip">{collection.name}</span>
-      <span className="count" title={plural(collection.drawings, "dessin")}>{collection.drawings}</span>
+      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "dessin"))}>{over ? "Déplacer ici" : collection.drawings}</span>
     </Link>
   )
 }
@@ -64,6 +64,7 @@ const Collections = () => {
         {user.role !== "read" && <Button kind="ghost" icon="plus" aria-label="Nouvelle collection" onClick={() => setCreating(true)} />}
       </div>
       {mine.data?.map((c) => <CollectionLink key={c.id} collection={c} />)}
+      {mine.isPending && ["w1", "w2", "w3"].map((k) => <span key={k} className="nav-link bones" aria-hidden="true"><span className="bone line-1" /></span>)}
       {mine.data === undefined && mine.isError && (
         <Button icon="redo" onClick={() => void mine.refetch()}>Réessayer</Button>
       )}
@@ -99,6 +100,45 @@ const PageLink = ({ to, icon, children }: {
   )
 }
 
+/** Always there, with at least the person who looks, so that nothing moves when the answer comes. */
+const Online = () => {
+  const { user } = useMe()
+  const there = useQuery(presence).data ?? []
+  const others = there.filter((p) => p.id !== user.id)
+  const all = [...others, there.find((p) => p.id === user.id) ?? { ...user, drawings: [] }]
+  const text = others.length === 0 ? "Personne d'autre ici" : `${all.length} en ligne`
+  return (
+    <HoverCard
+      label={others.length === 0 ? "En ligne : vous" : `En ligne : vous, ${others.map((p) => p.name).join(", ")}`}
+      className="nav-online"
+      card={
+        <>
+          <h3>En ligne maintenant</h3>
+          {all.map((p) => (
+            <PersonLine
+              key={p.id}
+              live
+              person={p.id === user.id ? { ...p, name: `${p.name} (vous)` } : p}
+              under={p.drawings.length === 0
+                ? "Parcourt l'application"
+                : p.drawings.map((d, i) => (
+                  <span key={d.id}>
+                    {i === 0 ? "Sur " : ", "}
+                    <Link to="/d/$id" params={{ id: d.id }} search={{}}>{d.title}</Link>
+                  </span>
+                ))}
+            />
+          ))}
+        </>
+      }
+    >
+      <span className="pulse" />
+      {text}
+      <Avatars people={others} size={24} max={3} />
+    </HoverCard>
+  )
+}
+
 const signOut = async () => {
   await raw("/auth/logout", { method: "POST" })
   await wipe()
@@ -118,12 +158,8 @@ const Person = () => {
     else await signOut().catch(say.error)
   }
   return (
-    <div className="nav-me">
-      <Avatar person={user} size={34} />
-      <div className="grow">
-        <strong className="clip">{user.name}</strong>
-        <div className="muted small">{ROLES[user.role]}</div>
-      </div>
+    <div className="nav-me row">
+      <PersonLine person={user} under={ROLES[user.role]} />
       <Menu
         label="Votre compte"
         items={[
@@ -186,6 +222,18 @@ export const Shell = () => {
     }
   }, [open])
 
+  // The slash goes to the search from anywhere, unless something is being typed.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") !== null) return
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]") !== null) return
+      e.preventDefault()
+      drawer.current?.querySelector<HTMLElement>("input[type=search]")?.focus()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
   return (
     <div className="app">
       <header className="mobile-bar" inert={open}>
@@ -212,7 +260,10 @@ export const Shell = () => {
           <PageLink to="/corbeille" icon="trash">Corbeille</PageLink>
           <PageLink to={admin ? "/reglages" : "/reglages/api"} icon="gear">Réglages</PageLink>
         </nav>
-        <Person />
+        <div className="nav-foot">
+          <Online />
+          <Person />
+        </div>
       </aside>
       {open && <button type="button" className="nav-shade" aria-label="Fermer le menu" tabIndex={-1} onClick={() => setOpen(false)} />}
       <div className="page" inert={open}>

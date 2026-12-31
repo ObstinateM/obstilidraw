@@ -6,6 +6,7 @@ Self-hosted workspace for Excalidraw drawings. One package: `src/server` (Effect
 - Node runs the TypeScript files directly: only erasable syntax, and imports end in `.ts`.
 - `src/server/Access.ts` is the only place that decides who may do what. A new route goes through it.
 - Every change of a drawing goes through `src/server/Rooms.ts`, never straight to the database.
+- The interface is made of the tokens in `src/web/design` and the components of `src/web/ui.tsx`. Read `docs/design.md` before changing it.
 - `effect` and every `@effect/*` package stay on the same exact version.
 - `pnpm typecheck` runs Effect's own checks. Fix what it reports by reading the source of the package, do not disable it. The unstable API warnings are expected.
 - `pnpm dev` needs Docker for Postgres. `pnpm test` runs the unit and server tests, `pnpm e2e` the browser ones.

@@ -4,7 +4,7 @@ import type { Backup, BackupEvery } from "../../shared/Domain.ts"
 import { api, raw, run, urlOf } from "../api.ts"
 import { ago, capital, moment, plural, size } from "../format.ts"
 import { useMe } from "../queries.ts"
-import { Ask, Button, Dialog, Field, Loading, Select, useSay } from "../ui.tsx"
+import { Ask, Bones, Button, Dialog, Field, Notice, Select, useSay } from "../ui.tsx"
 import { useChange, useImport } from "./actions.tsx"
 import { FileLink, PageHead, Problem } from "./parts.tsx"
 import { SettingsFrame } from "./SettingsFrame.tsx"
@@ -119,7 +119,7 @@ const Restore = ({ backups, onClose }: { readonly backups: ReadonlyArray<Backup>
     <Dialog title="Sauvegardes" onClose={onClose} width={560}>
       <div className="dialog-body">
         {backups.length === 0 && <p className="muted">Aucune sauvegarde pour l'instant.</p>}
-        <ul className="people-list">
+        <ul className="list">
           {backups.map((b) => (
             <li key={b.key}>
               <div className="grow">
@@ -149,12 +149,13 @@ const Instance = () => {
   const say = useSay()
   const status = useQuery({ queryKey: ["instance"], queryFn: () => run(api.instance.status()) })
   const [restoring, setRestoring] = useState(false)
-  const backup = useChange(() => run(api.instance.backup()), ["instance"], (made) => say(`Sauvegarde faite, ${size(made.size)}`))
+  const backup = useChange(() => run(api.instance.backup()), ["instance"], (made) => say(`Sauvegarde faite, ${size(made.size)}`),
+    { busy: () => "Sauvegarde en cours" })
   const schedule = useChange((every: Every) => run(api.instance.schedule({ payload: { every } })), ["instance"], () => say("Fréquence enregistrée"))
   const test = useChange(() => run(api.instance.testStorage()), [], () => say("Le stockage écrit, relit et efface correctement"))
 
   const s = status.data
-  if (s === undefined) return status.isError ? <Problem error={status.error} retry={status.refetch} /> : <Loading />
+  if (s === undefined) return status.isError ? <Problem error={status.error} retry={status.refetch} /> : <Bones rows={6} />
   const last = s.backups[0]
   return (
     <>
@@ -167,7 +168,7 @@ const Instance = () => {
               ? "Faites la première maintenant : elle contient la base et les images."
               : `Base et images, ${size(last.size)}. ${capital(plural(s.backups.length, "copie disponible", "copies disponibles"))}.`}
           </p>
-          {s.lastError !== null && <p className="failure" role="alert">Le dernier essai a échoué. {s.lastError}</p>}
+          {s.lastError !== null && <Notice tone="bad">Le dernier essai a échoué. {s.lastError}</Notice>}
         </div>
         <Button kind="primary" busy={backup.isPending} onClick={() => backup.mutate()}>Sauvegarder maintenant</Button>
         <Button className="on-box" onClick={() => setRestoring(true)}>Restaurer</Button>
