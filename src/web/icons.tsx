@@ -23,7 +23,7 @@ const PATHS = {
   line: '<path d="M4 16 16 4"/>',
   link: '<path d="M8 12 12 8M9 6l2-2a3.5 3.5 0 0 1 5 5l-2 2M11 14l-2 2a3.5 3.5 0 0 1-5-5l2-2"/>',
   lock: '<rect x="4" y="9" width="12" height="8" rx="1"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/>',
-  more: '<path d="M4.5 10h.1M10 10h.1M15.5 10h.1"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="4.5" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="15.5" cy="10" r="1.5"/></g>',
   move: '<path d="M3 5.500h5l1.500 2H17v8H3zM8 11.500h5M11 9.500l2 2-2 2"/>',
   next: '<path d="m8 4 6 6-6 6"/>',
   offline: '<path d="M3 8a11 11 0 0 1 14 0M6 11.5a6.5 6.5 0 0 1 8 0M10 15.5v.1M4 17 16 3"/>',

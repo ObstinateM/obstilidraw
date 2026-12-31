@@ -5,7 +5,7 @@ import { type Access, allows, type Collection, type Member, type Workspace } fro
 import { api, run } from "../api.ts"
 import { quoted, t } from "../i18n.ts"
 import { client, collections, refresh, useMe } from "../queries.ts"
-import { Ask, Bones, Button, Dialog, PersonLine, Select, useSay } from "../ui.tsx"
+import { Ask, Bones, Dialog, Menu, type MenuItem, PersonLine, Select, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { InviteForm, Pending } from "./Invitations.tsx"
 import { Problem, RIGHTS } from "./parts.tsx"
@@ -86,42 +86,48 @@ export const WorkspaceDialog = ({ onClose, workspace }: {
   }
 
   const right = (m: Member) => {
-    if (m.inherited) return <span className="muted small">{t("Owner")}</span>
-    if (!manages) return <span className="muted small">{RIGHTS[m.access]}</span>
+    if (m.inherited) return <span className="muted small right">{t("Owner")}</span>
+    // Nobody lowers their own rights here: leaving is what they want.
+    if (!manages || m.user.id === user.id) return <span className="muted small right">{RIGHTS[m.access]}</span>
     return (
       <Select
         label={t("Rights of {name}", { name: m.user.name })}
+        className="select quiet"
         value={m.access}
         disabled={change.isPending}
         options={[
           ...LEVELS.filter((l) => !personal || l !== "manage").map((l) => [l, RIGHTS[l]] as const),
-          ...(m.user.id === user.id ? [] : [["", t("Remove")] as const])
+          ["", t("Remove")]
         ]}
         onPick={(access) => change.mutate({ person: m.user.id, access })}
       />
     )
   }
 
+  // Somebody has to stay in charge.
+  const alone = manages && !(members.data ?? []).some((m) => m.user.id !== user.id && m.access === "manage")
+  const items: ReadonlyArray<MenuItem> = [
+    ...(manages && !personal ? [{ label: t("Rename"), icon: "pen", onPick: () => setStep("rename") } as const] : []),
+    ...(alone ? [] : [{ label: t("Leave the workspace"), icon: "out", danger: true, onPick: () => setStep("leave") } as const]),
+    ...(manages && !personal ? [{ label: t("Delete"), icon: "trash", danger: true, onPick: () => setStep("remove") } as const] : [])
+  ]
+
   return (
     <Dialog
-      title={id === user.id ? t("People in my workspace") : personal ? t("Workspace of {name}", { name }) : t("People in {title}", { title: quoted(name) })}
+      title={id === user.id ? t("My workspace") : personal ? t("Workspace of {name}", { name }) : name}
+      actions={items.length > 0 && <Menu label={t("Actions on the workspace {name}", { name })} items={items} />}
       onClose={onClose}
-      width={560}
     >
       <div className="dialog-body">
         {manages && (
-          <>
-            <p className="muted">
-              {personal
-                ? t("They open every collection, your drafts included. To show a single drawing, use the Share button of that drawing.")
-                : t("They open every collection of this workspace, and nothing of your own. Those who can manage also decide who comes in.")}
-            </p>
+          <div className="stack tight">
             <InviteForm
               send={(payload) => run(api.workspaces.invite({ params, payload }))}
               keys={TOUCHED}
               onAdded={() => say(t("Added to the workspace"))}
             />
-          </>
+            {personal && <p className="muted small">{t("People you invite see everything here, your drafts included.")}</p>}
+          </div>
         )}
         {members.isPending && <Bones rows={2} faces />}
         {members.isError && <Problem error={members.error} retry={members.refetch} />}
@@ -129,23 +135,15 @@ export const WorkspaceDialog = ({ onClose, workspace }: {
           <ul className="list">
             {members.data.map((m) => (
               <li key={m.user.id}>
-                <PersonLine person={m.user.id === user.id ? { ...m.user, name: t("{name} (you)", { name: m.user.name }) } : m.user} under={m.email} />
+                {m.user.id === user.id
+                  ? <PersonLine person={{ ...m.user, name: t("{name} (you)", { name: m.user.name }) }} />
+                  : <PersonLine person={m.user} under={m.email} />}
                 {right(m)}
               </li>
             ))}
           </ul>
         )}
         {manages && <Pending filter={(i) => i.workspaceId === id} />}
-        <div className="dialog-actions">
-          {id !== user.id && <Button kind="danger" icon="out" onClick={() => setStep("leave")}>{t("Leave the workspace")}</Button>}
-          {manages && !personal && (
-            <>
-              <Button kind="danger" icon="trash" onClick={() => setStep("remove")}>{t("Delete")}</Button>
-              <Button icon="pen" onClick={() => setStep("rename")}>{t("Rename")}</Button>
-            </>
-          )}
-          <Button onClick={onClose}>{t("Close")}</Button>
-        </div>
       </div>
     </Dialog>
   )

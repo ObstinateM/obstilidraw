@@ -175,6 +175,8 @@ export const DrawingCard = ({ drawing, local, under }: {
 
   const live = drawing.live.length > 0
   const waiting = local !== undefined && isWaiting(local)
+  // One already knows one was there.
+  const others = drawing.people.filter((p) => p.id !== user.id)
   const state = waiting
     ? t("Waiting to be sent")
     : under ?? (live
@@ -199,7 +201,7 @@ export const DrawingCard = ({ drawing, local, under }: {
             <span className={`small clip ${live && !waiting && under === undefined ? "state-live" : "muted"}`}>{state}</span>
           </span>
           {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "{n} mention", "{n} mentions")}</Tag>}
-          <Avatars people={drawing.people} live={drawing.live} size={26} max={3} note={t("On this drawing right now")} />
+          <Avatars people={others} live={drawing.live} size={26} max={3} note={t("On this drawing right now")} />
         </span>
       </Link>
       <Menu label={t("Actions on {title}", { title: titleOf(drawing) })} items={items} />

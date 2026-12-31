@@ -315,8 +315,10 @@ export const Notice = ({ tone = "info", children }: { readonly tone?: "info" | "
 )
 
 export const Dialog = (
-  { title, onClose, children, width = 460 }: {
+  { title, actions, onClose, children, width = 460 }: {
     readonly title: string
+    /** What is seldom done, beside the button that closes. */
+    readonly actions?: ReactNode
     readonly onClose: () => void
     readonly children: ReactNode
     readonly width?: number
@@ -326,6 +328,8 @@ export const Dialog = (
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
+    // One opens it to type. On a phone the keyboard would cover half of it, so it waits for a touch.
+    if (matchMedia("(pointer: fine)").matches) dialog?.querySelector<HTMLInputElement>("input:is([type='text'], [type='email'], :not([type]))")?.focus()
     return () => dialog?.close()
   }, [])
   return createPortal(
@@ -347,6 +351,7 @@ export const Dialog = (
       <div className="dialog-in">
         <header>
           <h2>{title}</h2>
+          {actions}
           <Button kind="ghost" icon="close" aria-label={t("Close")} onClick={onClose} />
         </header>
         {children}
@@ -412,6 +417,8 @@ export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
             e.stopPropagation()
             const all = Array.from(list.current?.querySelectorAll("button") ?? [])
             const i = all.indexOf(document.activeElement as HTMLButtonElement)
+            // Escape closes the menu, not the dialog under it.
+            if (e.key === "Escape") e.preventDefault()
             if (e.key === "Escape" || e.key === "Tab") setOpen(false)
             if (e.key === "ArrowDown") all[(i + 1) % all.length]?.focus()
             if (e.key === "ArrowUp") all[(i - 1 + all.length) % all.length]?.focus()
@@ -433,7 +440,8 @@ export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
             </button>
           ))}
         </div>,
-        document.body
+        // An open dialog covers the whole page, its menus have to be in it.
+        anchor.current?.closest("dialog") ?? document.body
       )}
     </span>
   )

@@ -37,11 +37,12 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const say = useSay()
 
   const right = (m: Member) => {
-    if (m.user.id === drawing.workspace.id) return <span className="muted small">{t("Owner")}</span>
-    if (m.inherited) return <span className="muted small">{t("{right}, through the workspace", { right: RIGHTS[m.access] })}</span>
+    if (m.user.id === drawing.workspace.id) return <span className="muted small right">{t("Owner")}</span>
+    if (m.inherited) return <span className="muted small right">{t("{right}, through the workspace", { right: RIGHTS[m.access] })}</span>
     return (
       <Select
         label={t("Rights of {name}", { name: m.user.name })}
+        className="select quiet"
         value={m.access}
         disabled={busy}
         options={[...LEVELS.filter(([v]) => allows(drawing.access, v) || v === m.access), ["", t("Remove")]]}

@@ -5,7 +5,7 @@ import { api, run } from "../api.ts"
 import { date } from "../format.ts"
 import { plural, rich, t } from "../i18n.ts"
 import { invites } from "../queries.ts"
-import { Button, Field, Select } from "../ui.tsx"
+import { Button, Field, Menu, Select } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
 import { CopyField, RIGHTS, ROLES } from "./parts.tsx"
 
@@ -32,15 +32,15 @@ export const InviteForm = ({ keys, onAdded, send }: {
   return (
     <>
       <form
-        className="copy-line invite-line"
+        className="invite-line"
         onSubmit={(e) => {
           e.preventDefault()
           invite.mutate({ email: email.trim(), access })
         }}
       >
-        <Field label={t("Invite by e-mail address")} type="email" required placeholder={t("theo@example.com")} value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Select label={t("Rights of the person invited")} value={access} options={LEVELS} onPick={(v) => setAccess(asLinkAccess(v))} />
-        <Button type="submit" kind="primary" busy={invite.isPending} disabled={email.trim() === ""}>{t("Invite")}</Button>
+        <Field label={t("Invite by e-mail address")} hidden type="email" required placeholder={t("Invite by e-mail address")} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Select label={t("Rights of the person invited")} className="select quiet" value={access} options={LEVELS} onPick={(v) => setAccess(asLinkAccess(v))} />
+        <Button type="submit" kind="primary" busy={invite.isPending}>{t("Invite")}</Button>
       </form>
       {made?.url != null && <InviteBox invite={made} />}
     </>
@@ -86,8 +86,13 @@ export const Pending = ({ filter }: { readonly filter: (invite: Invite) => boole
                 {t("{right}, {expiry}", { right: i.drawingId === null && i.workspaceId === null ? ROLES[i.role] : RIGHTS[i.access], expiry: expiry(i) })}
               </div>
             </div>
-            <Button busy={renew.isPending && renew.variables === i.id} onClick={() => renew.mutate(i.id)}>{t("New link")}</Button>
-            <Button kind="danger" busy={cancel.isPending && cancel.variables === i.id} onClick={() => cancel.mutate(i.id)}>{t("Cancel")}</Button>
+            <Menu
+              label={t("Actions on the invitation of {email}", { email: i.email })}
+              items={[
+                { label: t("New link"), icon: "link", onPick: () => renew.mutate(i.id) },
+                { label: t("Cancel the invitation"), icon: "close", danger: true, onPick: () => cancel.mutate(i.id) }
+              ]}
+            />
           </li>
         ))}
       </ul>

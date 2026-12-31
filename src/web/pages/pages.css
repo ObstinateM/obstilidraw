@@ -51,9 +51,15 @@
 .card-foot .clip { display: block; }
 .card-foot strong { font-size: var(--text-4); line-height: 1.4; }
 .card-foot .state-live { color: var(--good); }
-.card .menu-anchor { position: absolute; top: var(--s2); right: var(--s2); opacity: 0; transition: opacity var(--fast); }
-.card:hover .menu-anchor, .card:focus-within .menu-anchor, .card .menu-anchor:has([aria-expanded="true"]) { opacity: 1; }
-.card .menu-anchor .btn { background: var(--island); box-shadow: var(--shadow); }
+/* Nothing covers the drawing: the actions come beside its title, in a place kept for them. The faces wait at the edge and make room. */
+.card > a:hover { color: var(--ink); }
+.card > a > .card-foot { padding-right: calc(var(--control) + var(--s1)); }
+.card .menu-anchor { position: absolute; right: 0; bottom: 0; align-items: center; height: var(--s8); opacity: 0; transition: opacity var(--fast); }
+.card .menu-anchor .btn { color: var(--muted); }
+.card .menu-anchor .btn:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
+.card-foot .avatars { transform: translateX(var(--control)); transition: transform var(--normal) var(--ease); }
+.card:is(:hover, :focus-within, :has([aria-expanded="true"])) .menu-anchor { opacity: 1; }
+.card:is(:hover, :focus-within, :has([aria-expanded="true"])) .avatars { transform: none; }
 .card.busy { pointer-events: none; }
 .card.busy > a { opacity: .5; transition: opacity var(--normal); }
 
@@ -151,6 +157,7 @@ tbody tr:hover { background: var(--mid); }
 
 @media (hover: none) {
   .card .menu-anchor { opacity: 1; }
+  .card-foot .avatars { transform: none; }
 }
 @media (max-width: 800px) {
   .app { flex-direction: column; }
@@ -163,10 +170,9 @@ tbody tr:hover { background: var(--mid); }
   .grid { grid-template-columns: 1fr; gap: var(--s3); }
   .card > a, .card > .bones { display: flex; align-items: center; gap: var(--s3); }
   .card .sheet { flex: 0 0 132px; }
-  .card-foot { flex: 1; min-width: 0; padding: 0 var(--control) 0 0; }
+  .card-foot { flex: 1; min-width: 0; padding-block: 0; }
   .card-foot .avatars { display: none; }
-  .card .menu-anchor { top: 50%; right: 0; transform: translateY(-50%); }
-  .card .menu-anchor .btn { box-shadow: none; background: none; }
+  .card .menu-anchor { inset: 0 0 0 auto; height: auto; }
   .page-head { margin-bottom: var(--s5); }
   .echo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .collection-head { flex-wrap: nowrap; margin-bottom: var(--s3); }

@@ -18,6 +18,8 @@ The interface follows the look of Excalidraw: violet accent, white islands with 
 | Open details without leaving the page | `HoverCard`: pointer, click and keyboard |
 | List things | `<ul className="list">`. Every line has the height of `--row` |
 | Turn on or off at once | `Toggle` |
+| Change a value in a list | `Select` with `className="select quiet"`: it reads as text, and shows it can change under the pointer |
+| Do what is seldom done | `Menu`, beside the title of what it acts on. Never over a drawing, never a row of buttons at the foot of a dialog |
 | Switch between two or three views | `Segments` |
 | Explain, warn or refuse in place | `Notice` |
 | Say what just happened | `say(t("Link copied"))`, with an action when it can be undone |
