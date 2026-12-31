@@ -159,3 +159,24 @@ for (const [size, viewport] of [["wide", { width: 1280, height: 800 }], ["phone"
     await steps("/settings/ai", [["provider", () => page.getByLabel("Fournisseur").first().selectOption("openai")]])
   })
 }
+
+test("an editor that opens with its panel puts its title in place at once", async ({ browser }) => {
+  const page = await as(browser, "Alice Martin", { viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" })
+  const id = await drawing(page, "Posé", [box(0, 0)])
+  // Every place the title takes, from the first time it is drawn: a fast computer would hide the first ones.
+  await page.addInitScript(() => {
+    const tops = new Set<number>()
+    const look = () => {
+      const title = document.querySelector(".editor-title")
+      if (title !== null) tops.add(Math.round(title.getBoundingClientRect().top))
+      requestAnimationFrame(look)
+    }
+    look()
+    Object.assign(window, { tops })
+  })
+  await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 })
+  await page.goto(`/d/${id}?panel=comments`)
+  await expect(page.getByRole("button", { name: "Nouveau commentaire" })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => [...(window as unknown as { tops: Set<number> }).tops])).toHaveLength(1)
+})

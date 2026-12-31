@@ -479,7 +479,8 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
           </div>
         )}
       </main>
-      {panel !== null && api !== null && (
+      {/* There from the start, so that the drawing does not make room for it later. */}
+      {panel !== null && (
         <aside className="panel" aria-label={PANELS.find(([n]) => n === panel)?.[1]}>
           <div className="panel-tabs">
             {available.map(([name, label, icon]) => (
@@ -489,8 +490,8 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
             <Button kind="ghost" icon="close" aria-label={t("Close the panel")} onClick={() => open(null)} />
           </div>
           <h2>{PANELS.find(([n]) => n === panel)?.[1]}</h2>
-          {panel === "shapes" && <ShapesPanel api={api} />}
-          {panel === "comments" && (
+          {panel === "shapes" && api !== null && <ShapesPanel api={api} />}
+          {panel === "comments" && api !== null && (
             <CommentsPanel
               drawing={drawing}
               user={user}
@@ -507,10 +508,10 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
               online={connected}
             />
           )}
-          {panel === "history" && (
+          {panel === "history" && api !== null && (
             <HistoryPanel drawing={drawing} editable={editable} session={session} onShow={setOver} onRestored={() => say(t("Version restored"))} />
           )}
-          {panel === "assistant" && <AssistantPanel api={api} onShow={setOver} tab={tool} onTab={setTool} />}
+          {panel === "assistant" && api !== null && <AssistantPanel api={api} onShow={setOver} tab={tool} onTab={setTool} />}
         </aside>
       )}
       {sharing && <ShareDialog drawing={{ ...drawing, title }} user={user} onClose={() => setSharing(false)} />}
