@@ -1,6 +1,6 @@
 {
   "name": "obstilidraw",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "Self-hosted workspace for Excalidraw drawings",
   "type": "module",
