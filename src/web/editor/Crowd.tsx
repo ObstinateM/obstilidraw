@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { widthInSight } from "./excalidraw.ts"
 import type { Person } from "../../shared/Domain.ts"
 import { plural, rich, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
@@ -53,11 +54,12 @@ export const useFollow = (api: ExcalidrawImperativeAPI | null, session: Session,
       if (at === null) return
       const s = api.getAppState()
       const zoom = s.zoom.value
-      const x = (at.x + s.scrollX) * zoom / s.width
+      const width = widthInSight(s)
+      const x = (at.x + s.scrollX) * zoom / width
       const y = (at.y + s.scrollY) * zoom / s.height
       if (x > 0.2 && x < 0.8 && y > 0.2 && y < 0.8) return
       cancelAnimationFrame(frame)
-      const to = { x: s.width / 2 / zoom - at.x, y: s.height / 2 / zoom - at.y }
+      const to = { x: width / 2 / zoom - at.x, y: s.height / 2 / zoom - at.y }
       const started = performance.now()
       const length = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 260
       const step = (now: number) => {

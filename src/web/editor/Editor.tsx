@@ -347,18 +347,24 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
     name === "comments" ? mode !== "embed" : mode === "full" && (name === "history" || editable) && !opened.isNew
   )
   const watched = state.live !== null && state.live.presenter.id !== state.you?.id
-  const actions = (
-    <div className="editor-actions">
-      <Faces crowd={crowd} following={following} />
-      {mode === "full" && !narrow && panel === null && (
-        <LinkButton to="/d/$id/present" params={{ id: drawing.id }} icon="play">{t("Present")}</LinkButton>
-      )}
+  const entry = (
+    <>
       {mode === "full" && editable && <Button kind="primary" onClick={() => setSharing(true)}>{t("Share")}</Button>}
       {mode === "link" && user === null && (
         <a className="btn primary" href={`/sign-in?to=${encodeURIComponent(`/d/${drawing.id}`)}`}>{t("Sign in")}</a>
       )}
       {mode === "link" && user !== null && <LinkButton to="/" kind="soft">{t("My drawings")}</LinkButton>}
-      {panel === null && available.length > 0 && (
+    </>
+  )
+  // The panel comes over them, and has its own: they stay in place so that nothing moves.
+  const actions = (
+    <div className="editor-actions">
+      <Faces crowd={crowd} following={following} />
+      {mode === "full" && !narrow && (
+        <LinkButton to="/d/$id/present" params={{ id: drawing.id }} icon="play">{t("Present")}</LinkButton>
+      )}
+      {entry}
+      {available.length > 0 && (
         <Button
           icon={available.length === 1 ? "chat" : "side"}
           aria-label={available.length === 1 ? t("Comments") : t("Open the panel")}
@@ -434,7 +440,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         </Excalidraw>
         {!narrow && mode !== "embed" && (
           <div className="editor-title">
-            {mode === "full" && panel === null && (
+            {mode === "full" && (
               <span className="where">
                 <Link to="/c/$id" params={{ id: drawing.collectionId }}>{named(drawing.collectionName)}</Link>
                 <span> /</span>
@@ -487,9 +493,13 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
               <Button key={name} kind="ghost" icon={icon} aria-label={label} aria-pressed={name === panel} className={name === panel ? "on" : ""} onClick={() => open(name)} />
             ))}
             <span className="push" />
+            {entry}
             <Button kind="ghost" icon="close" aria-label={t("Close the panel")} onClick={() => open(null)} />
           </div>
-          <h2>{PANELS.find(([n]) => n === panel)?.[1]}</h2>
+          <div className="panel-title">
+            <h2>{PANELS.find(([n]) => n === panel)?.[1]}</h2>
+            <Faces crowd={crowd} following={following} />
+          </div>
           {panel === "shapes" && api !== null && <ShapesPanel api={api} />}
           {panel === "comments" && api !== null && (
             <CommentsPanel

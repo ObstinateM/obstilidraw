@@ -7,7 +7,7 @@ import { ago } from "../format.ts"
 import { named, t } from "../i18n.ts"
 import { audience, refresh } from "../queries.ts"
 import { Avatar, Bones, Button, Empty, Select, tip, useSay } from "../ui.tsx"
-import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView } from "./excalidraw.ts"
+import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView, widthInSight } from "./excalidraw.ts"
 
 /** Where a new thread goes. `placing`: the next tap on the drawing says where. */
 export type Draft = { readonly placing: true } | { readonly placing: false; readonly x: number; readonly y: number; readonly elementId: string | null }
@@ -40,8 +40,9 @@ export const Pins = ({ active, api, draft, onDraft, onPick, threads }: {
     const s = api.getAppState()
     const p = spot(thread, new Map(fromExcalidraw(api.getSceneElementsIncludingDeleted()).map((e) => [e.id, e])))
     const at = place({ scrollX: s.scrollX, scrollY: s.scrollY, zoom: s.zoom.value }, p.x, p.y)
-    if (at.left < 40 || at.top < 60 || at.left > s.width - 40 || at.top > s.height - 60) {
-      api.updateScene({ appState: { scrollX: s.width / 2 / s.zoom.value - p.x, scrollY: s.height / 2 / s.zoom.value - p.y } })
+    const width = widthInSight(s)
+    if (at.left < 40 || at.top < 60 || at.left > width - 40 || at.top > s.height - 60) {
+      api.updateScene({ appState: { scrollX: width / 2 / s.zoom.value - p.x, scrollY: s.height / 2 / s.zoom.value - p.y } })
     }
   }, [active, threads, api])
 

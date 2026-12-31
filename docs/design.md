@@ -31,7 +31,7 @@ The interface follows the look of Excalidraw: violet accent, white islands with 
 
 - Every text exists in English and in French. Write the English in the code, `t("Move {title}", { title })`, and its French in `src/web/french.ts`: a missing one is a type error. `plural` counts, `rich` puts elements inside a sentence, `heard` translates what the server says, `named` the names it gives. Leave room: French is often a third longer.
 - Nothing moves, ever. What is loading already has its final size, a busy button keeps its width, a message appears over what is there or in a place kept for it (`Said`, `.hushed`).
-- What opens never pushes what is around it. It takes the place of a label (`Toggle`), goes to the foot of the panel (`.dock`), or comes last in a dialog, which hangs from the top and only grows downwards.
+- What opens never pushes what is around it. It takes the place of a label (`Toggle`), goes to the foot of the panel (`.dock`), or comes last in a dialog, which hangs from the top and only grows downwards. The side panel of the editor comes over the canvas, with its own way to share: the toolbar and the title stay where they are.
 - Whatever scrolls keeps the room of its scroll bar: `scrollbar-gutter: stable` beside every `overflow: auto`. `tests/design.test.ts` checks it, and `tests/e2e/feel.spec.ts` measures the rest, wide and on a phone.
 - What is dragged is shown small, beside the pointer. Where it can go stands out, everything else steps back.
 - Every action answers: pressed at once, a message when it takes time, a message when it is done, and "Undo" when that is possible.

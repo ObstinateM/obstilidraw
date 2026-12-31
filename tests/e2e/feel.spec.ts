@@ -182,3 +182,38 @@ test("an editor that opens with its panel puts its title in place at once", asyn
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => [...(window as unknown as { tops: Set<number> }).tops])).toHaveLength(1)
 })
+
+for (const width of [1440, 1280]) {
+  test(`the side panel comes over the drawing and moves nothing: ${width}`, async ({ browser }) => {
+    const page = await as(browser, "Alice Martin", { viewport: { width, height: 800 }, reducedMotion: "reduce" })
+    const id = await drawing(page, "Immobile", [box(0, 0), box(900, 0)])
+    // The second pin starts under the panel.
+    for (const [x, body] of [[60, "Loin du bord"], [1000, "Au bord"]] as const) {
+      await call(page, "POST", `/drawings/${id}/threads`, { x, y: 30, elementId: null, body, mentions: [] })
+    }
+    await page.goto(`/d/${id}`)
+    await expect(page.locator(".pin")).toHaveCount(2)
+    const places = () => page.evaluate(() => [".App-toolbar", ".editor-title h1", ".canvas", ".pin"].map((q) => {
+      const r = document.querySelector(q)!.getBoundingClientRect()
+      return [q, r.x, r.y, r.width]
+    }))
+    const before = await places()
+    await page.getByRole("button", { name: "Ouvrir le panneau" }).click()
+    const panel = page.getByRole("complementary", { name: "Commentaires" })
+    await expect(panel).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(await places()).toEqual(before)
+    const edge = (await panel.boundingBox())!.x
+    const laser = (await page.locator(".ToolIcon__LaserPointer").boundingBox())!
+    expect(laser.x + laser.width).toBeLessThan(edge)
+
+    await panel.getByRole("button", { name: "Répondre" }).first().click()
+    await expect.poll(async () => (await page.locator(".pin.on").boundingBox())!.x).toBeLessThan(edge - 40)
+    // The one in the bar is behind the panel: only the one of the panel is offered.
+    await page.getByRole("button", { name: "Partager" }).click()
+    await expect(page.getByRole("dialog", { name: /Immobile/ })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: "Fermer le panneau" }).click()
+    await expect(page.getByRole("button", { name: "Ouvrir le panneau" })).toBeVisible()
+  })
+}

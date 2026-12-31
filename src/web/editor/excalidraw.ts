@@ -75,10 +75,17 @@ export const useView = (api: ExcalidrawImperativeAPI | null): View => {
 /** From drawing coordinates to pixels inside the canvas. */
 export const place = (view: View, x: number, y: number) => ({ left: (x + view.scrollX) * view.zoom, top: (y + view.scrollY) * view.zoom })
 
-/** What is in the middle of the screen, in drawing coordinates. */
+/** The width of the canvas that the side panel leaves in sight. On a phone it covers everything, and will be closed. */
+export const widthInSight = (s: Pick<AppState, "width" | "offsetLeft">) => {
+  const panel = document.querySelector(".panel")
+  const left = panel === null ? s.width : panel.getBoundingClientRect().left - s.offsetLeft
+  return left > s.width / 3 ? Math.min(left, s.width) : s.width
+}
+
+/** What is in the middle of what is in sight, in drawing coordinates. */
 export const centre = (api: ExcalidrawImperativeAPI) => {
   const s = api.getAppState()
-  return { x: s.width / 2 / s.zoom.value - s.scrollX, y: s.height / 2 / s.zoom.value - s.scrollY }
+  return { x: widthInSight(s) / 2 / s.zoom.value - s.scrollX, y: s.height / 2 / s.zoom.value - s.scrollY }
 }
 
 const freshId = () => uuid().replaceAll("-", "").slice(0, 21)
