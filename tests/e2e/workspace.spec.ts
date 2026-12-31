@@ -378,3 +378,19 @@ test("a card is dragged to another collection, small enough to see where", async
   await expect(card).toHaveCount(0)
   await expect(chip).toHaveCount(0)
 })
+
+test("what the screen shows as done is done, even when the page closes at once", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const c = await call(alice, "POST", "/collections", { name: "Sortie rapide" })
+  const { id } = await call(alice, "POST", "/drawings", { title: "Adieu", collectionId: c.id, elements: [box(0, 0)] })
+  await alice.goto(`/c/${c.id}`)
+  await alice.getByRole("button", { name: "Actions sur « Adieu »" }).click()
+  const network = await alice.context().newCDPSession(alice)
+  await network.send("Network.enable")
+  await network.send("Network.emulateNetworkConditions", { offline: false, latency: 600, downloadThroughput: -1, uploadThroughput: -1 })
+  const sent = alice.waitForRequest((r) => r.method() === "DELETE")
+  await alice.getByRole("menuitem", { name: /corbeille/i }).click()
+  await sent
+  await alice.goto("about:blank")
+  await expect.poll(async () => (await call(alice, "GET", "/drawings?trash=1")).map((d: { id: string }) => d.id)).toContain(id)
+})

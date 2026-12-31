@@ -27,11 +27,21 @@ export const api = Effect.runSync(
   }).pipe(Effect.provide(FetchHttpClient.layer))
 )
 
+/**
+ * The screen shows a change before the server has it. Without `keepalive`, closing or reloading the page right
+ * after would cancel the call, and lose what looked done. Browsers refuse it above 64 KiB on the way at once.
+ */
+const lasting: typeof fetch = (input, init) => {
+  const body = init?.body
+  const size = body == null ? 0 : typeof body === "string" ? body.length : body instanceof Uint8Array ? body.byteLength : Number.POSITIVE_INFINITY
+  return fetch(input, (init?.method ?? "GET") !== "GET" && size < 8_000 ? { ...init, keepalive: true } : init)
+}
+
 const KINDS = ["NotFound", "Forbidden", "Unauthorized", "Invalid", "Upstream"] as const
 
 /** Runs a call and turns every failure into an ApiError whose message can be shown as is. */
 export const run = async <A, E>(effect: Effect.Effect<A, E>): Promise<A> => {
-  const exit = await Effect.runPromiseExit(effect)
+  const exit = await Effect.runPromiseExit(Effect.provideService(effect, FetchHttpClient.Fetch, lasting))
   if (Exit.isSuccess(exit)) return exit.value
   const error = Cause.squash(exit.cause) as { _tag?: string; message?: string; reason?: { _tag?: string } }
   const kind = KINDS.find((k) => k === error._tag)
@@ -56,7 +66,7 @@ export const urlOf = (path: string, query: Readonly<Record<string, string | numb
 export const raw = async (path: string, init: RequestInit = {}): Promise<Response> => {
   let response: Response
   try {
-    response = await fetch(path, init)
+    response = await lasting(path, init)
   } catch {
     throw new ApiError("Offline", t("The server cannot be reached. Check your connection."))
   }
