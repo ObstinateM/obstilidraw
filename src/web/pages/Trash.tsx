@@ -50,6 +50,13 @@ export const TrashPage = () => {
           columns={[[t("Drawing"), 26], ["Collection", 18], [t("Deleted by"), 22], [t("Gone in"), 16], ["", 18]]}
           rows={rows.map((d) => ({
             key: d.id,
+            menu: {
+              label: t("Actions on {title}", { title: titleOf(d) }),
+              items: [
+                { label: t("Restore"), icon: "undo", onPick: () => restore.mutate(d) },
+                ...(allows(d.access, "manage") ? [{ label: t("Delete for good"), icon: "trash", danger: true, onPick: () => setDoomed(d) } as const] : [])
+              ]
+            },
             cells: [
               d.title,
               placeOf({ name: d.collectionName, workspace: d.workspace }, user.id),

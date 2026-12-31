@@ -13,9 +13,9 @@
 .prepare > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
 .prepare > header h1 { margin-right: auto; font-size: var(--text-5); min-width: 0; }
 .prepare-body { flex: 1; min-height: 0; display: flex; }
-.prepare aside { flex: 0 0 221px; overflow-y: auto; padding: var(--s4); border-right: 1px solid var(--line); }
+.prepare aside { flex: 0 0 221px; overflow-y: auto; scrollbar-gutter: stable; padding: var(--s4); border-right: 1px solid var(--line); }
 .prepare aside > p:first-child { margin-bottom: var(--s3); }
-.prepare main { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s5); padding: var(--s7) var(--s8); background: var(--mid); }
+.prepare main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: var(--s5); padding: var(--s7) var(--s8); background: var(--mid); }
 /* On a wide window the notes stay in sight. */
 .prepare-slide { flex: none; width: 100%; max-width: max(420px, (100dvh - 279px) * 16 / 9); margin: 0 auto; border-radius: var(--radius); overflow: hidden; }
 .prepare-tools { display: flex; flex-wrap: wrap; gap: var(--s5); }
@@ -23,8 +23,6 @@
 .prepare-notes label { display: block; margin-bottom: var(--s2); font-weight: 700; }
 .prepare-notes textarea { display: block; height: 96px; padding: var(--s3); font-size: var(--text-4); resize: none; }
 .prepare-options { flex: 1 1 240px; min-width: 0; }
-.prepare-link { display: flex; align-items: center; gap: var(--s1); margin: calc(var(--s1) * -1) 0 var(--s1); }
-.prepare-link .clip { flex: 1; }
 
 .slides { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s4); }
 .slides li { display: flex; gap: var(--s2); align-items: flex-start; }
@@ -50,12 +48,12 @@
 .speaker-slide > .slide { max-width: max(320px, (100dvh - 180px) * 16 / 9); margin: 0 auto; border-radius: var(--radius); }
 .speaker-nav { display: flex; align-items: center; justify-content: center; gap: var(--s3); margin-top: var(--s4); }
 .speaker-nav .btn:last-child { flex-direction: row-reverse; }
-.speaker-nav strong { font-size: var(--text-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.speaker-nav strong { min-width: 5em; text-align: center; font-size: var(--text-4); font-weight: 600; font-variant-numeric: tabular-nums; }
 .speaker-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--s6); }
-.speaker-next { width: 100%; border-radius: var(--radius); overflow: hidden; }
+.speaker-next { width: 100%; background: var(--low); border-radius: var(--radius); overflow: hidden; }
 .speaker-notes { font-size: var(--text-6); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.speaker-people { display: flex; align-items: center; gap: var(--s3); }
-.speaker-hand { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); color: var(--danger); font-weight: 600; }
+.speaker-people { display: flex; align-items: center; gap: var(--s3); min-height: var(--control); }
+.speaker-hand { display: flex; align-items: center; gap: var(--s2); min-height: var(--control); color: var(--danger); font-weight: 600; }
 
 /* The window shared in a call: the slide as large as it fits, and nothing else once the mouse rests */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; container-type: size; }
@@ -71,10 +69,12 @@
 .follow > header .follow-title { font-size: var(--text-3); font-weight: 400; line-height: 1.45; color: var(--muted); }
 .follow > main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); }
 .stage { width: 100%; }
-.follow-caption { display: flex; align-items: center; gap: var(--s2); max-width: 100%; padding: 0 var(--s2); }
-.follow-caption p { min-width: 0; text-align: center; font-size: var(--text-5); font-weight: 600; }
+.follow-caption { display: flex; align-items: center; gap: var(--s2); width: min(460px, 100%); padding: 0 var(--s2); }
+.follow-caption p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: var(--text-5); font-weight: 600; }
 .follow > footer { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); }
-.follow form { display: flex; flex-direction: column; gap: var(--s2); }
+.follow-wait { position: absolute; bottom: 100%; }
+/* Over the buttons that open it, so that the slide keeps its size. */
+.follow form { position: absolute; inset: auto 0 0; z-index: 2; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); border-top: 1px solid var(--line); background: var(--island); box-shadow: var(--shadow-lift); }
 .follow form label { font-size: var(--text-2); font-weight: 600; }
 .follow form textarea { display: block; margin-top: var(--s2); font-size: var(--text-4); font-weight: 400; resize: none; }
 .follow form .btn { flex: 1; }
@@ -92,8 +92,8 @@
   .follow-caption p { font-size: var(--text-4); }
   .follow > footer { grid-area: 2 / 3; flex-direction: row; justify-content: flex-end; align-items: center; padding: var(--s2) var(--s4); }
   .follow > footer .btn.big { min-height: var(--control); font-size: var(--text-2); }
-  .follow > main > .btn, .follow-wait { grid-area: 1 / 1 / 2 / 4; align-self: end; justify-self: center; margin-bottom: var(--s3); z-index: 1; }
-  .follow form { position: absolute; right: 16px; bottom: 60px; z-index: 2; width: min(380px, 100vw - 32px); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow); }
+  .follow > main > .btn, .follow-wait { position: static; grid-area: 1 / 1 / 2 / 4; align-self: end; justify-self: center; margin-bottom: var(--s3); z-index: 1; }
+  .follow form { inset: auto 16px 60px auto; width: min(380px, 100vw - 32px); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow); }
 }
 @media (max-width: 800px) {
   .prepare { height: auto; min-height: 100dvh; }

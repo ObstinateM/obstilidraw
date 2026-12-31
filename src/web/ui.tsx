@@ -1,6 +1,6 @@
 import { Link, type LinkProps } from "@tanstack/react-router"
 import {
-  type ButtonHTMLAttributes, createContext, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
+  type ButtonHTMLAttributes, createContext, type InputHTMLAttributes, type MouseEvent, type ReactNode, type SelectHTMLAttributes,
   useContext, useEffect, useId, useLayoutEffect, useRef, useState
 } from "react"
 import { createPortal } from "react-dom"
@@ -283,19 +283,26 @@ export const Tag = ({ tone = "soft", children }: { readonly tone?: "soft" | "neu
   <span className={`tag ${tone}`}>{children}</span>
 )
 
+/** `aside` sits before the switch, on the same line: what it opens never pushes the lines below. `bare` gives it the place of the label. */
 export const Toggle = (
-  { label, checked, onToggle, disabled }: {
+  { label, aside, bare = false, checked, onToggle, disabled }: {
     readonly label: string
+    readonly aside?: ReactNode
+    readonly bare?: boolean
     readonly checked: boolean
     readonly onToggle: (on: boolean) => void
     readonly disabled?: boolean
   }
-) => (
-  <label className="toggle">
-    <span>{label}</span>
-    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
-  </label>
-)
+) => {
+  const id = useId()
+  return (
+    <div className="toggle">
+      <label htmlFor={id} className={bare ? "sr" : ""}>{label}</label>
+      {aside}
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onToggle(e.target.checked)} />
+    </div>
+  )
+}
 
 /** A choice between two or three views, all of them in sight. */
 export const Segments = <A extends string>({ label, value, options, onPick }: {
@@ -367,32 +374,90 @@ export interface MenuItem {
   readonly danger?: boolean
   readonly onPick: () => void
 }
+interface Point {
+  readonly x: number
+  readonly y: number
+}
+/** The list itself, against an element or under the pointer. */
+const MenuList = ({ at, items, label, onClose }: {
+  readonly at: Element | Point
+  readonly label: string
+  readonly items: ReadonlyArray<MenuItem>
+  readonly onClose: () => void
+}) => {
+  const list = useRef<HTMLDivElement>(null)
+  const [opener] = useState(() => (at instanceof Element ? at.querySelector("button") : document.activeElement as HTMLElement | null))
+  const closed = useRef(onClose)
+  closed.current = onClose
+  useLayoutEffect(() => {
+    const box = list.current
+    if (box === null) return
+    if (at instanceof Element) place(box, at, "end", 4)
+    else {
+      box.style.left = `${Math.max(8, Math.min(at.x, innerWidth - box.offsetWidth - 8))}px`
+      box.style.top = `${at.y + box.offsetHeight > innerHeight - 8 ? Math.max(8, at.y - box.offsetHeight) : at.y}px`
+      box.style.transformOrigin = "top left"
+    }
+    box.querySelector("button")?.focus({ preventScroll: true })
+    const close = (e: Event) => {
+      if (!(e.target instanceof Node && box.contains(e.target))) closed.current()
+    }
+    const gone = ["pointerdown", "scroll", "resize", "blur"] as const
+    for (const name of gone) window.addEventListener(name, close, name === "scroll")
+    return () => {
+      for (const name of gone) window.removeEventListener(name, close, name === "scroll")
+      // The focus goes back where it came from, unless it has already gone elsewhere.
+      if (document.activeElement === document.body) opener?.focus({ preventScroll: true })
+    }
+  }, [at, opener])
+  return (
+    <div
+      ref={list}
+      role="menu"
+      aria-label={label}
+      className="menu"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        const all = Array.from(list.current?.querySelectorAll("button") ?? [])
+        const i = all.indexOf(document.activeElement as HTMLButtonElement)
+        // Escape closes the menu, not the dialog under it.
+        if (e.key === "Escape") e.preventDefault()
+        if (e.key === "Escape" || e.key === "Tab") onClose()
+        if (e.key === "ArrowDown") all[(i + 1) % all.length]?.focus()
+        if (e.key === "ArrowUp") all[(i - 1 + all.length) % all.length]?.focus()
+      }}
+    >
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          className={item.danger === true ? "danger" : ""}
+          onClick={() => {
+            onClose()
+            item.onPick()
+          }}
+        >
+          {item.icon !== undefined && <Icon name={item.icon} />}
+          {item.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
   readonly label: string
   readonly items: ReadonlyArray<MenuItem>
   readonly icon?: IconName
   readonly kind?: Kind
 }) => {
-  const [open, setOpen] = useState(false)
+  const [at, setAt] = useState<Element | null>(null)
   const anchor = useRef<HTMLSpanElement>(null)
-  const list = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (!open || list.current === null || anchor.current === null) return
-    const opener = anchor.current.querySelector("button")
-    place(list.current, anchor.current, "end", 4)
-    list.current.querySelector("button")?.focus({ preventScroll: true })
-    const close = (e: Event) => {
-      if (!(e.target instanceof Node && list.current?.contains(e.target))) setOpen(false)
-    }
-    window.addEventListener("pointerdown", close)
-    window.addEventListener("scroll", close, true)
-    return () => {
-      window.removeEventListener("pointerdown", close)
-      window.removeEventListener("scroll", close, true)
-      // The focus goes back where it came from, unless it has already gone elsewhere.
-      if (document.activeElement === document.body) opener?.focus({ preventScroll: true })
-    }
-  }, [open])
   return (
     <span ref={anchor} className="menu-anchor">
       <Button
@@ -400,50 +465,93 @@ export const Menu = ({ label, items, icon = "more", kind = "ghost" }: {
         icon={icon}
         aria-label={label}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={at !== null}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          setOpen(!open)
+          setAt(at === null ? anchor.current : null)
         }}
       />
-      {open && createPortal(
-        <div
-          ref={list}
-          role="menu"
-          className="menu"
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            const all = Array.from(list.current?.querySelectorAll("button") ?? [])
-            const i = all.indexOf(document.activeElement as HTMLButtonElement)
-            // Escape closes the menu, not the dialog under it.
-            if (e.key === "Escape") e.preventDefault()
-            if (e.key === "Escape" || e.key === "Tab") setOpen(false)
-            if (e.key === "ArrowDown") all[(i + 1) % all.length]?.focus()
-            if (e.key === "ArrowUp") all[(i - 1 + all.length) % all.length]?.focus()
-          }}
-        >
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              className={item.danger === true ? "danger" : ""}
-              onClick={() => {
-                setOpen(false)
-                item.onPick()
-              }}
-            >
-              {item.icon !== undefined && <Icon name={item.icon} />}
-              {item.label}
-            </button>
-          ))}
-        </div>,
-        // An open dialog covers the whole page, its menus have to be in it.
-        anchor.current?.closest("dialog") ?? document.body
-      )}
+      {/* An open dialog covers the whole page, its menus have to be in it. */}
+      {at !== null && createPortal(<MenuList at={at} label={label} items={items} onClose={() => setAt(null)} />, at.closest("dialog") ?? document.body)}
     </span>
+  )
+}
+
+/**
+ * The same actions with the right button of the mouse, a long press, or the menu key.
+ * Spread `on` on the element and render `menu` in it. A field keeps the menu of the browser, for its spelling and its clipboard.
+ */
+export const useContextMenu = (label: string, items: ReadonlyArray<MenuItem>) => {
+  const [open, setOpen] = useState<{ readonly at: Point; readonly root: Element } | null>(null)
+  return {
+    on: {
+      onContextMenu: (e: MouseEvent<HTMLElement>) => {
+        // What is opened from an element is inside it for React, not on the page.
+        if (items.length === 0 || !(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return
+        if (e.target.closest("input, textarea, select") !== null) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen({ at: { x: e.clientX, y: e.clientY }, root: e.currentTarget.closest("dialog") ?? document.body })
+      }
+    },
+    menu: open !== null && createPortal(
+      <MenuList key={`${open.at.x} ${open.at.y}`} at={open.at} label={label} items={items} onClose={() => setOpen(null)} />,
+      open.root
+    )
+  }
+}
+
+/**
+ * A name changed where it is read: a click, and it becomes a field of the same size. Enter or leaving
+ * the field keeps it, Escape forgets it. Without `onEdit`, it is only read.
+ */
+export const Name = ({ editing, label, onDone, onEdit, shown, value }: {
+  readonly value: string
+  readonly label: string
+  /** When it is not read as it is written. */
+  readonly shown?: string
+  readonly editing: boolean
+  readonly onEdit?: ((editing: boolean) => void) | undefined
+  readonly onDone: (value: string) => void
+}) => {
+  const field = useRef<HTMLInputElement>(null)
+  const over = useRef(false)
+  useLayoutEffect(() => {
+    if (!editing) return
+    over.current = false
+    // A menu that closes gives the focus back first.
+    field.current?.focus({ preventScroll: true })
+    field.current?.select()
+  }, [editing])
+  if (onEdit === undefined) return <span className="name clip">{shown ?? value}</span>
+  if (!editing) return <button type="button" className="name clip" {...tip(t("Rename"))} onClick={() => onEdit(true)}>{shown ?? value}</button>
+  const end = (keep: boolean) => {
+    if (over.current) return
+    over.current = true
+    const next = field.current?.value.trim() ?? ""
+    onEdit(false)
+    if (keep && next !== "" && next !== value) onDone(next)
+  }
+  return (
+    <input
+      ref={field}
+      className="name"
+      aria-label={label}
+      defaultValue={value}
+      maxLength={200}
+      autoComplete="off"
+      onBlur={() => end(true)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) end(true)
+        if (e.key === "Escape") {
+          e.preventDefault()
+          end(false)
+        }
+      }}
+    />
   )
 }
 

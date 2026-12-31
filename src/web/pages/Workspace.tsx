@@ -7,15 +7,19 @@ import { quoted, t } from "../i18n.ts"
 import { client, collections, refresh, useMe } from "../queries.ts"
 import { Ask, Bones, Dialog, Menu, type MenuItem, PersonLine, Select, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
-import { InviteForm, Pending } from "./Invitations.tsx"
+import { InviteForm, Pending, useInviteLinks } from "./Invitations.tsx"
 import { Problem, RIGHTS } from "./parts.tsx"
 
 const TOUCHED = ["members", "workspaces", "collections", "drawings", "recent", "libraries", "people"]
 const LEVELS: ReadonlyArray<Access> = ["read", "comment", "edit", "manage"]
 
 /** Everybody who can open a workspace, and the way in or out. */
-export const WorkspaceDialog = ({ onClose, workspace }: {
+type Step = "people" | "leave" | "rename" | "remove"
+
+/** `start`: straight to one of its questions, for a menu elsewhere. */
+export const WorkspaceDialog = ({ onClose, start = "people", workspace }: {
   readonly workspace: Pick<Workspace, "id" | "name" | "personal" | "access">
+  readonly start?: Step
   readonly onClose: () => void
 }) => {
   const { user } = useMe()
@@ -23,15 +27,16 @@ export const WorkspaceDialog = ({ onClose, workspace }: {
   const navigate = useNavigate()
   const { id, name, personal } = workspace
   const manages = allows(workspace.access, "manage")
+  const links = useInviteLinks()
   const params = { id }
-  const [step, setStep] = useState<"people" | "leave" | "rename" | "remove">("people")
+  const [step, setStep] = useState<Step>(start)
   const members = useQuery({ queryKey: ["members", id], queryFn: () => run(api.workspaces.members({ params })) })
   const change = useChange(({ access, person }: { readonly person: string; readonly access: string }) => {
     const at = { params: { ...params, user: person } }
     const level = LEVELS.find((l) => l === access)
     return level === undefined ? run(api.workspaces.removeMember(at)) : run(api.workspaces.setMember({ ...at, payload: { access: level } }))
   }, TOUCHED)
-  const back = () => setStep("people")
+  const back = () => (start === "people" ? setStep("people") : onClose())
   const gone = async (words: string) => {
     localStorage.removeItem("obstilidraw-collection")
     await navigate({ to: "/", replace: true })
@@ -124,6 +129,7 @@ export const WorkspaceDialog = ({ onClose, workspace }: {
             <InviteForm
               send={(payload) => run(api.workspaces.invite({ params, payload }))}
               keys={TOUCHED}
+              links={links}
               onAdded={() => say(t("Added to the workspace"))}
             />
             {personal && <p className="muted small">{t("People you invite see everything here, your drafts included.")}</p>}
@@ -143,7 +149,7 @@ export const WorkspaceDialog = ({ onClose, workspace }: {
             ))}
           </ul>
         )}
-        {manages && <Pending filter={(i) => i.workspaceId === id} />}
+        {manages && <Pending links={links} filter={(i) => i.workspaceId === id} />}
       </div>
     </Dialog>
   )

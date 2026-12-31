@@ -36,6 +36,15 @@ test("a new instance without any provider, opened over plain HTTP", async ({ bro
     const bob = await (await browser.newContext({ baseURL: base })).newPage()
     await bob.goto(link)
     await expect(bob.getByLabel("Adresse e-mail")).toHaveValue("bob@example.com")
+    // From one form to the other and back, the rest of the page stays where it is.
+    const title = bob.getByRole("heading", { level: 1 })
+    const places = async () => [(await title.boundingBox())!.y, (await bob.getByRole("button", { name: /compte$/ }).last().boundingBox())!.y]
+    const before = await places()
+    await bob.getByRole("button", { name: "J'ai déjà un compte" }).click()
+    await expect(bob.getByRole("button", { name: "Me connecter et accepter" })).toBeVisible()
+    expect(await places()).toEqual(before)
+    await bob.getByRole("button", { name: "Je n'ai pas encore de compte" }).click()
+    expect(await places()).toEqual(before)
     await bob.getByLabel("Votre nom").fill("Bob Durand")
     await bob.getByLabel("Mot de passe").fill(PASSWORD)
     await bob.getByRole("button", { name: "Créer mon compte" }).click()

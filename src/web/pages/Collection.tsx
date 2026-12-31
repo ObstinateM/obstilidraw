@@ -1,18 +1,17 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, Navigate, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
 import { type DragEvent, type ReactNode, useEffect, useMemo, useState } from "react"
 import { allows, type Collection, type DrawingSummary } from "../../shared/Domain.ts"
-import { api, run } from "../api.ts"
 import { capital } from "../format.ts"
-import { LOCALE, named, plural, quoted, t } from "../i18n.ts"
+import { LOCALE, named, plural, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
 import type { LocalDrawing } from "../offline.ts"
-import { collections, drawings, recent, refresh, useMe } from "../queries.ts"
-import { Ask, Button, Empty, glide, Menu, type MenuItem, Select, useSay } from "../ui.tsx"
-import { homeCollection, rememberCollection, useImport, useNewDrawing } from "./actions.tsx"
+import { collections, drawings, recent, useMe } from "../queries.ts"
+import { Button, Empty, glide, Menu, type MenuItem, Name, Select, useContextMenu } from "../ui.tsx"
+import { homeCollection, rememberCollection, useImport } from "./actions.tsx"
+import { useCollectionActions } from "./collectionActions.tsx"
 import { CardBones, DrawingCard } from "./DrawingCard.tsx"
 import { placeOf, Problem, useLocalDrawings, useSmall, useTitle } from "./parts.tsx"
-import { WorkspaceDialog } from "./Workspace.tsx"
 
 const route = getRouteApi("/signed-in/shell/c/$id")
 
@@ -134,14 +133,13 @@ const OtherCollections = ({ all, me }: { readonly all: ReadonlyArray<Collection>
 const CollectionView = ({ collection, others }: { readonly collection: Collection; readonly others: ReadonlyArray<Collection> }) => {
   const { user } = useMe()
   const small = useSmall()
-  const say = useSay()
-  const navigate = useNavigate()
   const { all, error, local, refetch } = useDrawings()
   const lately = useQuery(recent)
   const [sort, setSort] = useSort()
-  const [dialog, setDialog] = useState<"people" | "rename" | "remove" | null>(null)
+  const actions = useCollectionActions(collection)
+  const { create, people } = actions
+  const context = useContextMenu(t("Actions on the collection {name}", { name: named(collection.name) }), actions.all)
   const edits = allows(collection.access, "edit")
-  const create = useNewDrawing()
   const importing = useImport(collection.id)
   const drop = useFileDrop(edits ? importing.send : null)
   useTitle(named(collection.name))
@@ -149,10 +147,8 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
 
   const shown = all?.filter((d) => d.collectionId === collection.id).sort(ORDER[sort])
   const elsewhere = small ? [] : (lately.data ?? []).filter((d) => d.collectionId !== collection.id).slice(0, 4)
-  const close = () => setDialog(null)
   const count = shown?.length ?? collection.drawings
 
-  const people = { label: allows(collection.access, "manage") ? t("Invite") : t("People"), icon: "people", onPick: () => setDialog("people") } as const
   const items: ReadonlyArray<MenuItem> = [
     ...(small
       ? [
@@ -161,12 +157,7 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
         ...SORTS.map(([key, label]): MenuItem => ({ label, icon: key === sort ? "check" : undefined, onPick: () => setSort(key) }))
       ]
       : []),
-    ...(edits && !collection.personal
-      ? [
-        { label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") },
-        { label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") }
-      ] as const
-      : [])
+    ...actions.changes
   ]
 
   const newDrawing = (
@@ -199,9 +190,9 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
     <main className={`main ${drop.over ? "dropping" : ""}`} {...drop.handlers}>
       <header className="page-head collection-head">
         <div className="grow">
-          <div className="collection-title">
+          <div className="collection-title" {...context.on}>
             {small && <Icon name="down" />}
-            <h1 className="clip">{named(collection.name)}</h1>
+            <h1><Name {...actions.name} shown={named(collection.name)} /></h1>
             {items.length > 0 && <Menu label={t("Actions on the collection {name}", { name: named(collection.name) })} items={items} />}
           </div>
           {!small && <p>{count > 0 ? `${plural(count, "{n} drawing", "{n} drawings")}, ${audience(collection, user.id)}` : capital(audience(collection, user.id))}</p>}
@@ -225,35 +216,8 @@ const CollectionView = ({ collection, others }: { readonly collection: Collectio
         </section>
       )}
       {importing.ui}
-      {dialog === "people" && <WorkspaceDialog workspace={{ ...collection.workspace, access: collection.access }} onClose={close} />}
-      {dialog === "rename" && (
-        <Ask
-          title={t("Rename the collection")}
-          field={t("Name")}
-          initial={collection.name}
-          action={t("Rename")}
-          onDone={async (name) => {
-            await run(api.collections.update({ params: { id: collection.id }, payload: { name } }))
-            await refresh("collections", "drawings", "recent")
-          }}
-          onClose={close}
-        />
-      )}
-      {dialog === "remove" && (
-        <Ask
-          title={t("Delete {title}?", { title: quoted(collection.name) })}
-          text={t("Only an empty collection can be deleted.")}
-          action={t("Delete")}
-          danger
-          onDone={async () => {
-            await run(api.collections.remove({ params: { id: collection.id } }))
-            await navigate({ to: "/", replace: true })
-            await refresh("collections")
-            say(t("The collection {title} is deleted", { title: quoted(collection.name) }))
-          }}
-          onClose={close}
-        />
-      )}
+      {actions.ui}
+      {context.menu}
     </main>
   )
 }

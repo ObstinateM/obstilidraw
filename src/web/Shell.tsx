@@ -1,19 +1,20 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { allows, type Collection, type Workspace } from "../shared/Domain.ts"
-import { raw } from "./api.ts"
+import { api, raw, run } from "./api.ts"
 import { LANGUAGES, named, otherLang, plural, setLang, t } from "./i18n.ts"
 import { Icon, type IconName, Mark } from "./icons.tsx"
 import { flush, localDrawings, wipe } from "./offline.ts"
-import { useMoveDrawing } from "./pages/actions.tsx"
-import { DRAWING_TYPE } from "./pages/DrawingCard.tsx"
+import { useChange, useMoveDrawing } from "./pages/actions.tsx"
+import { useCollectionActions } from "./pages/collectionActions.tsx"
+import { DragChip, dropOn, takes, useDragged } from "./pages/drag.tsx"
 import { isWaiting, ROLES, useLocalDrawings } from "./pages/parts.tsx"
 import { SearchBox } from "./pages/SearchBox.tsx"
 import { NewCollection, NewWorkspace, WorkspaceDialog } from "./pages/Workspace.tsx"
 import { collections, drawings, presence, useMe, useOnline, workspaces } from "./queries.ts"
 import { setTheme, useTheme } from "./theme.ts"
-import { Ask, Avatar, Avatars, Button, HoverCard, Menu, PersonLine, tip, useSay } from "./ui.tsx"
+import { Ask, Avatar, Avatars, Button, HoverCard, Menu, Name, PersonLine, tip, useContextMenu, useSay } from "./ui.tsx"
 import "./pages/pages.css"
 
 const TITLES: ReadonlyArray<readonly [path: string, title: string]> = [
@@ -23,52 +24,77 @@ const TITLES: ReadonlyArray<readonly [path: string, title: string]> = [
 const CollectionLink = ({ collection }: { readonly collection: Collection }) => {
   const move = useMoveDrawing()
   const [over, setOver] = useState(false)
-  const accepts = (e: DragEvent) => allows(collection.access, "edit") && e.dataTransfer.types.includes(DRAWING_TYPE)
+  const held = useDragged()
+  const actions = useCollectionActions(collection)
+  const context = useContextMenu(t("Actions on the collection {name}", { name: named(collection.name) }), actions.all)
+  const ready = held !== null && takes(collection, held)
+  const icon = <Icon name={collection.personal ? "pen" : "frame"} />
   return (
-    <Link
-      to="/c/$id"
-      params={{ id: collection.id }}
-      className={`nav-link ${over ? "drop-target" : ""}`}
-      onDragOver={(e) => {
-        if (!accepts(e)) return
-        e.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        if (!accepts(e)) return
-        e.preventDefault()
-        setOver(false)
-        move.mutate({ id: e.dataTransfer.getData(DRAWING_TYPE), to: collection })
-      }}
-    >
-      <Icon name={collection.personal ? "pen" : "frame"} />
-      <span className="grow clip">{named(collection.name)}</span>
-      <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{over ? t("Move here") : collection.drawings || ""}</span>
-    </Link>
+    <>
+      {actions.name.editing
+        ? <span className="nav-link">{icon}<span className="grow"><Name {...actions.name} /></span></span>
+        : (
+          <Link
+            to="/c/$id"
+            params={{ id: collection.id }}
+            draggable={false}
+            className={`nav-link ${ready ? "drop-ready" : ""} ${ready && over ? "drop-target" : ""}`}
+            {...dropOn(ready, setOver, (drawing) => move.mutate({ id: drawing.id, to: collection }))}
+            {...context.on}
+          >
+            {icon}
+            <span className="grow clip">{named(collection.name)}</span>
+            <span key={collection.drawings} className="count" {...tip(plural(collection.drawings, "{n} drawing", "{n} drawings"))}>{ready && over ? t("Move here") : collection.drawings || ""}</span>
+          </Link>
+        )}
+      {context.menu}
+      {actions.ui}
+    </>
   )
 }
 
 /** The collections of one workspace, with who else can open them. */
 const Group = ({ children, title, workspace }: {
-  readonly workspace: Pick<Workspace, "id" | "name" | "personal" | "access">
+  readonly workspace: Pick<Workspace, "id" | "name" | "personal" | "access"> & { readonly members?: number }
   readonly title: string
   readonly children: ReactNode
 }) => {
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<"people" | "new" | null>(null)
+  const { user } = useMe()
+  const [dialog, setDialog] = useState<"people" | "new" | "leave" | "remove" | null>(null)
+  const [renaming, setRenaming] = useState(false)
+  const rename = useChange((name: string) => run(api.workspaces.rename({ params: { id: workspace.id }, payload: { name } })),
+    ["workspaces", "collections", "drawings", "recent", "libraries"])
   const close = () => setDialog(null)
+  const manages = allows(workspace.access, "manage")
+  const context = useContextMenu(t("Actions on the workspace {name}", { name: title }), [
+    { label: manages ? t("Invite") : t("People"), icon: "people", onPick: () => setDialog("people") },
+    ...(allows(workspace.access, "edit") ? [{ label: t("New collection"), icon: "plus", onPick: () => setDialog("new") } as const] : []),
+    ...(manages && !workspace.personal ? [{ label: t("Rename"), icon: "pen", onPick: () => setRenaming(true) } as const] : []),
+    // Alone in it, there is nobody to leave it to.
+    ...(workspace.id === user.id || workspace.members === 1 ? [] : [{ label: t("Leave the workspace"), icon: "out", danger: true, onPick: () => setDialog("leave") } as const]),
+    ...(manages && !workspace.personal ? [{ label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") } as const] : [])
+  ])
   return (
     <nav aria-label={title}>
-      <div className="nav-title">
-        <span className="grow clip">{title}</span>
+      <div className="nav-title" {...context.on}>
+        <span className="grow">
+          <Name
+            label={t("Name of the workspace")}
+            value={title}
+            editing={renaming}
+            onEdit={renaming ? setRenaming : undefined}
+            onDone={(name) => rename.mutate(name)}
+          />
+        </span>
         <Button kind="ghost" icon="people" aria-label={t("People: {name}", { name: title })} onClick={() => setDialog("people")} />
         {allows(workspace.access, "edit") && (
           <Button kind="ghost" icon="plus" aria-label={t("New collection: {name}", { name: title })} onClick={() => setDialog("new")} />
         )}
       </div>
       {children}
-      {dialog === "people" && <WorkspaceDialog workspace={workspace} onClose={close} />}
+      {context.menu}
+      {dialog !== null && dialog !== "new" && <WorkspaceDialog key={dialog} start={dialog} workspace={workspace} onClose={close} />}
       {dialog === "new" && <NewCollection workspace={workspace} onClose={close} onMade={(made) => navigate({ to: "/c/$id", params: { id: made.id } })} />}
     </nav>
   )
@@ -300,6 +326,7 @@ export const Shell = () => {
         <OfflineBanner />
         <Outlet />
       </div>
+      <DragChip />
     </div>
   )
 }

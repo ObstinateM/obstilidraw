@@ -25,6 +25,12 @@ describe("the design system", () => {
   it("moves at the speeds of the tokens", () => {
     assert.deepStrictEqual(offenders((t) => /^transition[a-z-]*:/.test(t) && /[\d.]+m?s\b/.test(t) && !/!important|60ms linear/.test(t)), [])
   })
+  it("keeps the room of every scroll bar", () => {
+    // Without it, the bar pushes everything to the left the day the content is longer.
+    const rules = css.flatMap((file) => Array.from(readFileSync(join(root, file), "utf8").matchAll(/([^{}]+)\{([^{}]*)\}/g), (m) => ({ rule: `${file}: ${m[1]!.trim()}`, body: m[2]! })))
+    const bare = rules.filter(({ body }) => /overflow(-y)?: (auto|scroll)/.test(body) && !/scrollbar-gutter: stable/.test(body))
+    assert.deepStrictEqual(bare.map((b) => b.rule), [])
+  })
   it("gives a name to one thing only", () => {
     // The styles of a page stay once it has been opened: a page called `.live` also changed every `.avatar.live`.
     const selectors = every.filter((d) => !d.text.includes(";") && !/^[\w-]+:\s/.test(d.text))

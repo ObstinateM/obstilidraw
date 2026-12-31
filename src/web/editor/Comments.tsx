@@ -6,7 +6,7 @@ import { api as server, run } from "../api.ts"
 import { ago } from "../format.ts"
 import { named, t } from "../i18n.ts"
 import { audience, refresh } from "../queries.ts"
-import { Avatar, Bones, Button, Empty, Notice, Select, tip, useSay } from "../ui.tsx"
+import { Avatar, Bones, Button, Empty, Select, tip, useSay } from "../ui.tsx"
 import { centre, type ExcalidrawImperativeAPI, fromExcalidraw, place, useView } from "./excalidraw.ts"
 
 /** Where a new thread goes. `placing`: the next tap on the drawing says where. */
@@ -226,6 +226,37 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
   // The thread on screen stays in the list whatever the filter: it may just have been resolved.
   const shown = (lists[filter] ?? opened).concat(all.filter((x) => x.id === active && !(lists[filter] ?? opened).includes(x))).toReversed()
   const name = guestName === null ? {} : { guestName }
+  const current = mayComment ? all.find((x) => x.id === active) : undefined
+  const writing = draft?.placing === false
+    ? {
+      of: "new",
+      composer: {
+      label: t("New comment"),
+      autoFocus: true,
+      onCancel: () => onDraft(null),
+      onSend: async (body: string, mentions: ReadonlyArray<string>) => {
+        const made = await run(server.comments.open({
+          params: { id: drawing.id },
+          payload: { x: draft.x, y: draft.y, elementId: draft.elementId, body, mentions, ...name }
+        }))
+        await refresh("threads", "drawings")
+        onActive(made.id)
+      }
+      }
+    }
+    : current === undefined || draft !== null
+    ? null
+    : {
+      of: current.id,
+      composer: {
+      label: t("Reply"),
+      onCancel: () => onActive(null),
+      onSend: async (body: string, mentions: ReadonlyArray<string>) => {
+        await run(server.comments.reply({ params: { id: drawing.id, thread: current.id }, payload: { body, mentions, ...name } }))
+        await refresh("threads", "drawings")
+      }
+      }
+    }
   const attempt = (job: Promise<unknown>, done: string) => job.then(() => refresh("threads", "drawings")).then(() => say(done), say.error)
 
   return (
@@ -240,27 +271,6 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
         />
         {mayComment && <Button icon="plus" aria-label={t("New comment")} className={draft === null ? "" : "on"} onClick={() => onDraft(draft === null ? { placing: true } : null)} />}
       </div>
-      {draft?.placing === true && <Notice>{t("Click the drawing where you want to comment.")}</Notice>}
-      {draft?.placing === false && (
-        <article className="thread on">
-          <Composer
-            label={t("New comment")}
-            action={t("Send")}
-            people={people}
-            guestName={guestName}
-            autoFocus
-            onCancel={() => onDraft(null)}
-            onSend={async (body, mentions) => {
-              const made = await run(server.comments.open({
-                params: { id: drawing.id },
-                payload: { x: draft.x, y: draft.y, elementId: draft.elementId, body, mentions, ...name }
-              }))
-              await refresh("threads", "drawings")
-              onActive(made.id)
-            }}
-          />
-        </article>
-      )}
       {shown.length === 0 && draft === null && (
         <Empty title={filter === "open" ? t("No open threads") : t("Nothing here")}>
           {mayComment && filter === "open" && (
@@ -279,44 +289,34 @@ export const CommentsPanel = ({ active, drawing, draft, guestName, mayComment, o
               </div>
             </div>
           ))}
-          {thread.id === active
+          {/* The same line in both states: opening a thread moves nothing. The reply is written at the foot of the panel. */}
+          {thread.id === active && user !== null && mayComment
             ? (
-              <>
-                {mayComment && (
-                  <Composer
-                    label={t("Reply")}
-                    action={t("Send")}
-                    people={people}
-                    guestName={guestName}
-                    onSend={async (body, mentions) => {
-                      await run(server.comments.reply({ params: { id: drawing.id, thread: thread.id }, payload: { body, mentions, ...name } }))
-                      await refresh("threads", "drawings")
-                    }}
-                  />
-                )}
-                {user !== null && mayComment && (
-                  <div className="row">
+                <div key="open" className="row">
+                  <Button
+                    icon={thread.resolvedAt === null ? "check" : "undo"}
+                    onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: thread.id }, payload: { resolved: thread.resolvedAt === null } })), thread.resolvedAt === null ? t("Thread resolved") : t("Thread open again"))}
+                  >
+                    {thread.resolvedAt === null ? t("Resolve") : t("Open again")}
+                  </Button>
+                  {(thread.comments[0]?.author.id === user.id || drawing.access === "manage") && (
                     <Button
-                      icon={thread.resolvedAt === null ? "check" : "undo"}
-                      onClick={() => void attempt(run(server.comments.resolve({ params: { id: drawing.id, thread: thread.id }, payload: { resolved: thread.resolvedAt === null } })), thread.resolvedAt === null ? t("Thread resolved") : t("Thread open again"))}
-                    >
-                      {thread.resolvedAt === null ? t("Resolve") : t("Open again")}
-                    </Button>
-                    {(thread.comments[0]?.author.id === user.id || drawing.access === "manage") && (
-                      <Button
-                        kind="ghost"
-                        icon="trash"
-                        aria-label={t("Delete the thread")}
-                        onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: thread.id } })), t("Thread deleted")).then(() => onActive(null))}
-                      />
-                    )}
-                  </div>
-                )}
-              </>
+                      kind="ghost"
+                      icon="trash"
+                      aria-label={t("Delete the thread")}
+                      onClick={() => void attempt(run(server.comments.remove({ params: { id: drawing.id, thread: thread.id } })), t("Thread deleted")).then(() => onActive(null))}
+                    />
+                  )}
+                </div>
             )
-            : <div><Button onClick={() => onActive(thread.id)}>{mayComment ? t("Reply") : t("See on the drawing")}</Button></div>}
+            : <div key="closed"><Button onClick={() => onActive(thread.id)}>{mayComment ? t("Reply") : t("See on the drawing")}</Button></div>}
         </article>
       ))}
+      {writing !== null && (
+        <div className="dock">
+          <Composer key={writing.of} people={people} guestName={guestName} action={t("Send")} {...writing.composer} />
+        </div>
+      )}
       {!mayComment && <p className="muted small">{user === null ? t("This link does not allow comments.") : t("Your rights do not allow comments.")}</p>}
     </>
   )

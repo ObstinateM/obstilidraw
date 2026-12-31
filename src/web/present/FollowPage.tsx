@@ -143,20 +143,15 @@ const Audience = ({ drawing, exit, guestName, session }: Opened & { readonly gue
           <p role="status">{t("{n} of {total}: {title}", { n: index + 1, total: slides.length, title: slide.title })}</p>
           {free && <Button kind="ghost" icon="next" aria-label={t("Next slide")} disabled={index === slides.length - 1} onClick={() => browse(1)} />}
         </div>
-        {slide !== presented && <Button onClick={() => setOwn(null)}>{t("Back to the slide being presented")}</Button>}
+        {free && <Button className={slide === presented ? "hushed" : ""} onClick={() => setOwn(null)}>{t("Back to the slide being presented")}</Button>}
         {live === null && <p className="muted small follow-wait" role="status">{t("Reconnecting")}</p>}
       </main>
       <footer>
-        {writing
-          ? <Remark drawing={drawing} slide={slide} guestName={guestName} onDone={() => setWriting(false)} />
-          : (
-            <>
-              <Button kind={hand ? "soft" : "primary"} icon="hand2" className="big" aria-pressed={hand} onClick={() => setHand(!hand)}>
-                {hand ? t("Lower my hand") : t("Ask to speak")}
-              </Button>
-              {mayComment && <Button icon="chat" className="big" onClick={() => setWriting(true)}>{t("Leave a comment")}</Button>}
-            </>
-          )}
+        <Button kind={hand ? "soft" : "primary"} icon="hand2" className="big" aria-pressed={hand} onClick={() => setHand(!hand)}>
+          {hand ? t("Lower my hand") : t("Ask to speak")}
+        </Button>
+        {mayComment && <Button icon="chat" className="big" onClick={() => setWriting(true)}>{t("Leave a comment")}</Button>}
+        {writing && <Remark drawing={drawing} slide={slide} guestName={guestName} onDone={() => setWriting(false)} />}
       </footer>
     </div>
   )

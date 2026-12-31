@@ -108,3 +108,54 @@ test("a presentation leaves nothing of its look on the other pages", async ({ br
   await expect(face).toBeVisible()
   expect((await face.boundingBox())!.height).toBe(34)
 })
+
+/** What an action pushed around, by more than what a rounding explains. What it adds or takes away does not count. */
+const pushed = async (page: Page, act: () => Promise<unknown>) => {
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const places = new Map<Element, DOMRect>()
+    for (const el of document.querySelectorAll("#root *, dialog *")) {
+      if (el.closest(".excalidraw, svg, .toasts") === null && el.getClientRects().length > 0) places.set(el, el.getBoundingClientRect())
+    }
+    Object.assign(window, { places })
+  })
+  await act()
+  await page.waitForTimeout(400)
+  return page.evaluate(() => {
+    const { places } = window as unknown as { places: Map<Element, DOMRect> }
+    return Array.from(places).flatMap(([el, was]) => {
+      const is = el.getBoundingClientRect()
+      const there = el.isConnected && el.getClientRects().length > 0
+      return there && Math.abs(is.y - was.y) > 0.6 ? [`${el.tagName}.${el.getAttribute("class")} ${el.textContent?.slice(0, 20)}: ${Math.round(is.y - was.y)}`] : []
+    }).slice(0, 4)
+  })
+}
+
+for (const [size, viewport] of [["wide", { width: 1280, height: 800 }], ["phone", { width: 390, height: 760 }]] as const) {
+  test(`what opens pushes nothing: ${size}`, async ({ browser }) => {
+    const page = await as(browser, "Alice Martin", { viewport, reducedMotion: "reduce" })
+    const id = await drawing(page, "Stable", [box(0, 0), box(900, 0, { type: "frame", name: "Une", width: 800, height: 450 })])
+    await call(page, "PUT", `/drawings/${id}/link`, { access: "comment", guestComments: false, expiresAt: null })
+    for (const body of ["Un", "Deux"]) await call(page, "POST", `/drawings/${id}/threads`, { x: 120, y: 60, elementId: null, body, mentions: [] })
+    await call(page, "POST", `/drawings/${id}/versions`, { name: "Validé" })
+    const steps = async (path: string, all: ReadonlyArray<readonly [string, () => Promise<unknown>]>) => {
+      await page.goto(path)
+      for (const [what, act] of all) expect.soft(await pushed(page, act), what).toEqual([])
+    }
+    const share = page.getByRole("dialog")
+    await page.goto(`/d/${id}`)
+    await page.getByRole("button", { name: "Partager" }).click()
+    await expect(share.getByLabel("Expiration")).toBeVisible()
+    expect.soft(await pushed(page, () => share.getByLabel("Expiration").check()), "expiry").toEqual([])
+    expect.soft(await pushed(page, () => share.getByLabel("Protéger par un mot de passe").check()), "password").toEqual([])
+    expect.soft(await pushed(page, () => share.getByLabel("Inviter par adresse e-mail").fill("fanny@example.com")), "invitation").toEqual([])
+    expect.soft(await pushed(page, () => share.getByText("Intégrer dans une page").click()), "embed").toEqual([])
+    await steps(`/d/${id}?panel=comments`, [
+      ["reply", () => page.getByRole("button", { name: "Répondre" }).first().click()],
+      ["mention", () => page.getByLabel("Répondre").fill("@Ali")]
+    ])
+    await steps(`/d/${id}?panel=history`, [["version", () => page.getByRole("button", { name: /Validé/ }).click()]])
+    await steps(`/d/${id}/present`, [["public access", () => page.getByLabel("Accès par lien sans compte").click()]])
+    await steps("/settings/ai", [["provider", () => page.getByLabel("Fournisseur").first().selectOption("openai")]])
+  })
+}

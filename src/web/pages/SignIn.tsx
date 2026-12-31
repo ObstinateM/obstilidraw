@@ -8,7 +8,7 @@ import { heard, named, quoted, t } from "../i18n.ts"
 import { Icon, Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
 import { Button, Field, Loading, Notice } from "../ui.tsx"
-import { OtherLanguage, useTitle } from "./parts.tsx"
+import { OtherLanguage, Said, useTitle } from "./parts.tsx"
 import "./pages.css"
 
 const resetRoute = getRouteApi("/password/$token")
@@ -50,11 +50,13 @@ const PASSWORD = { name: "password", label: t("Password"), type: "password", aut
 const NEW_PASSWORD = { ...PASSWORD, autoComplete: "new-password", minLength: 10, hint: t("At least 10 characters. A sentence is easier to remember.") }
 
 /** Sends its fields as JSON, then opens the page the server answers with. */
-const PasswordForm = ({ action, extra = {}, fields, send, to }: {
+const PasswordForm = ({ action, extra = {}, fields, note, send, to }: {
   readonly action: string
   readonly extra?: Readonly<Record<string, unknown>>
   readonly fields: ReadonlyArray<ComponentProps<typeof Field>>
   readonly send: string
+  /** Under the button, until something goes wrong. */
+  readonly note?: string
   /** Where to go when the server has no better idea. */
   readonly to: string
 }) => {
@@ -85,7 +87,7 @@ const PasswordForm = ({ action, extra = {}, fields, send, to }: {
     >
       {fields.map((f, i) => <Field key={f.label} required autoFocus={i === 0 && f.readOnly !== true} {...f} />)}
       <Button type="submit" kind="primary" busy={busy}>{send}</Button>
-      {problem !== null && <Notice tone="warn">{problem}</Notice>}
+      <Said problem={problem}>{note}</Said>
     </form>
   )
 }
@@ -122,10 +124,7 @@ export const SignInPage = () => {
       )}
       {instance === undefined && <Notice tone="warn">{known.error?.message ?? t("The server cannot be reached.")}</Notice>}
       {instance?.passwords === true && (
-        <>
-          <PasswordForm action="/auth/password" extra={{ invite: null }} fields={[EMAIL, PASSWORD]} send={t("Sign in")} to={path} />
-          <p className="muted small">{t("Forgot your password? Ask an admin for a link.")}</p>
-        </>
+        <PasswordForm action="/auth/password" extra={{ invite: null }} fields={[EMAIL, PASSWORD]} send={t("Sign in")} to={path} note={t("Forgot your password? Ask an admin for a link.")} />
       )}
       {instance?.loginLabel != null && <Continue href={`/auth/login?to=${encodeURIComponent(path)}`} label={heard(instance.loginLabel)} />}
     </Frame>
@@ -188,18 +187,19 @@ export const InvitationPage = () => {
       </h1>
       {instance?.passwords === true && (
         <>
-          {member
-            ? <PasswordForm key="member" action="/auth/password" extra={{ invite: token }} fields={[EMAIL, PASSWORD]} send={t("Sign in and accept")} to="/" />
-            : (
+          {/* The longest form keeps its room under the other one: going from one to the other moves nothing. */}
+          <div className="turns">
+            <div className={member ? "hushed" : ""} inert={member}>
               <PasswordForm
-                key="new"
                 action="/auth/join"
                 extra={{ invite: token, email: undefined }}
                 fields={[{ ...EMAIL, value: email, readOnly: true }, { ...NAME, autoFocus: true }, NEW_PASSWORD]}
                 send={t("Create my account")}
                 to="/"
               />
-            )}
+            </div>
+            {member && <PasswordForm action="/auth/password" extra={{ invite: token }} fields={[EMAIL, PASSWORD]} send={t("Sign in and accept")} to="/" />}
+          </div>
           <Button onClick={() => setMember(!member)}>{member ? t("I do not have an account yet") : t("I already have an account")}</Button>
         </>
       )}

@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { type Access, allows, type DrawingSummary, type LinkAccess, type Member, type ShareLink, type User } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
-import { date } from "../format.ts"
 import { plural, quoted, t } from "../i18n.ts"
 import { Icon } from "../icons.tsx"
-import { InviteForm, Pending } from "../pages/Invitations.tsx"
+import { InviteForm, Pending, useInviteLinks } from "../pages/Invitations.tsx"
 import { CopyButton, RIGHTS } from "../pages/parts.tsx"
 import { audience, client, refresh } from "../queries.ts"
 import { Bones, Button, Dialog, Field, PersonLine, Select, Toggle, useSay } from "../ui.tsx"
@@ -35,6 +34,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const list = useQuery(audience(drawing.id))
   const [busy, act] = useAct()
   const say = useSay()
+  const links = useInviteLinks()
 
   const right = (m: Member) => {
     if (m.user.id === drawing.workspace.id) return <span className="muted small right">{t("Owner")}</span>
@@ -59,7 +59,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const inherited = (list.data?.length ?? 0) - direct.length
   return (
     <section className="share-people">
-      <InviteForm send={(payload) => run(api.sharing.invite({ params, payload }))} keys={TOUCHED} onAdded={() => say(t("Added to the drawing"))} />
+      <InviteForm send={(payload) => run(api.sharing.invite({ params, payload }))} keys={TOUCHED} links={links} onAdded={() => say(t("Added to the drawing"))} />
       {list.isPending && <Bones rows={3} faces />}
       {list.isError && <p className="muted">{list.error.message}</p>}
       <ul className="list">
@@ -81,7 +81,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
           )}
         </p>
       )}
-      <Pending filter={(i) => i.drawingId === drawing.id} />
+      <Pending links={links} filter={(i) => i.drawingId === drawing.id} />
     </section>
   )
 }
@@ -97,6 +97,12 @@ const PublicLink = ({ id }: { readonly id: string }) => {
   const [busy, act] = useAct()
   const say = useSay()
   const current = link.data ?? null
+  // Closing the window with a password typed and not confirmed: the link is open, and one may believe the opposite.
+  const forgotten = useRef(false)
+  forgotten.current = asking && password !== ""
+  useEffect(() => () => {
+    if (forgotten.current) say.error(new Error(t("The link has no password: Protect was not pressed.")))
+  }, [say])
   const save = (change: Partial<Pick<ShareLink, "access" | "guestComments" | "expiresAt">> & { password?: string | null }) =>
     act(async () => {
       const { password: _, ...shown } = change
@@ -128,7 +134,7 @@ const PublicLink = ({ id }: { readonly id: string }) => {
       <section className="share-link">
         {title}
         <p className="muted">{t("Anyone with the address opens the drawing without an account. You can revoke it at any time.")}</p>
-        <div><Button kind="primary" icon="link" busy={busy} onClick={() => void save({})}>{t("Create a link")}</Button></div>
+        <div key="make"><Button kind="primary" icon="link" busy={busy} onClick={() => void save({})}>{t("Create a link")}</Button></div>
       </section>
     )
   }
@@ -143,25 +149,26 @@ const PublicLink = ({ id }: { readonly id: string }) => {
       </div>
       <div>
         <Toggle
-          label={current.expiresAt === null ? t("Expiry date") : t("Expires on {date}", { date: date(current.expiresAt) })}
+          label={t("Expiry date")}
           checked={current.expiresAt !== null}
           disabled={busy}
           onToggle={(on) => void save({ expiresAt: on ? new Date(Date.now() + 30 * DAY) : null })}
+          aside={current.expiresAt !== null && (
+            <Field
+              label={t("Last day")}
+              hidden
+              type="date"
+              min={dayOf(new Date())}
+              value={dayOf(current.expiresAt)}
+              onChange={(e) => {
+                if (e.target.value !== "") void save({ expiresAt: new Date(`${e.target.value}T23:59:59`) })
+              }}
+            />
+          )}
         />
-        {current.expiresAt !== null && (
-          <Field
-            label={t("Last day")}
-            hidden
-            type="date"
-            min={dayOf(new Date())}
-            value={dayOf(current.expiresAt)}
-            onChange={(e) => {
-              if (e.target.value !== "") void save({ expiresAt: new Date(`${e.target.value}T23:59:59`) })
-            }}
-          />
-        )}
         <Toggle
           label={t("Protect with a password")}
+          bare={asking}
           checked={current.hasPassword || asking}
           disabled={busy}
           onToggle={(on) => {
@@ -169,19 +176,18 @@ const PublicLink = ({ id }: { readonly id: string }) => {
             else if (current.hasPassword) void save({ password: null })
             else setAsking(false)
           }}
+          aside={asking && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void save({ password })
+              }}
+            >
+              <Field label={t("Password of the link")} hidden type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder={t("At least 8 characters")} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Button type="submit" kind="primary" busy={busy} title={t("Until you press Protect, the link opens without a password.")}>{t("Protect")}</Button>
+            </form>
+          )}
         />
-        {asking && (
-          <form
-            className="copy-line hinted"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void save({ password })
-            }}
-          >
-            <Field label={t("Password of the link")} hidden hint={t("Until you press Protect, the link opens without a password.")} type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder={t("At least 8 characters")} value={password} onChange={(e) => setPassword(e.target.value)} />
-            <Button type="submit" kind="primary" busy={busy}>{t("Protect")}</Button>
-          </form>
-        )}
         <Toggle
           label={t("Allow comments without an account")}
           checked={current.guestComments}
@@ -189,17 +195,6 @@ const PublicLink = ({ id }: { readonly id: string }) => {
           onToggle={(on) => void save({ guestComments: on })}
         />
       </div>
-      <details className="share-embed">
-        <summary><Icon name="next" />{t("Embed in a page")}</summary>
-        <textarea
-          className="input mono"
-          aria-label={t("Embed in a page")}
-          readOnly
-          rows={4}
-          value={`<iframe src="${location.origin}/e/${current.token}" width="800" height="500" style="border:0"></iframe>`}
-          onFocus={(e) => e.target.select()}
-        />
-      </details>
       <div className="row wrap">
         <a className="btn soft" href={address} target="_blank" rel="noreferrer"><Icon name="eye" /><span>{t("See it as a visitor")}</span></a>
         <Button
@@ -214,6 +209,17 @@ const PublicLink = ({ id }: { readonly id: string }) => {
           {t("Revoke")}
         </Button>
       </div>
+      <details className="share-embed">
+        <summary><Icon name="next" />{t("Embed in a page")}</summary>
+        <textarea
+          className="input mono"
+          aria-label={t("Embed in a page")}
+          readOnly
+          rows={4}
+          value={`<iframe src="${location.origin}/e/${current.token}" width="800" height="500" style="border:0"></iframe>`}
+          onFocus={(e) => e.target.select()}
+        />
+      </details>
     </section>
   )
 }

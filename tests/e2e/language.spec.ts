@@ -30,7 +30,7 @@ test("no page mixes the two languages", async ({ browser }) => {
   const french = /\b(dessins?|partager|corbeille|réglages|modifié|équipe|annuler|supprimer|aucune?|votre|vous|sauvegarde|historique)\b/i
   const pages: ReadonlyArray<readonly [string, string]> = [
     [`/c/${c.id}`, "New drawing"], ["/settings", "Back up now"], ["/settings/api", "Create a key"], ["/settings/ai", "Save"], [`/d/${made.id}/present`, "Go live"],
-    [`/d/${made.id}?panel=history`, "Name the current version"], [`/d/${made.id}?panel=shapes`, "Keep the selection"], [`/d/${made.id}?panel=comments`, "New comment"]
+    [`/d/${made.id}?panel=history`, "Name the version"], [`/d/${made.id}?panel=shapes`, "Keep the selection"], [`/d/${made.id}?panel=comments`, "New comment"]
   ]
   for (const [path, words] of pages) {
     await alice.goto(path)

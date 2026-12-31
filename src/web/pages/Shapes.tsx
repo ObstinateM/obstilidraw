@@ -5,7 +5,7 @@ import { api, run } from "../api.ts"
 import { quoted, t } from "../i18n.ts"
 import { cloneElements } from "../editor/excalidraw.ts"
 import { collections, libraries, refresh, useMe, workspaces } from "../queries.ts"
-import { Ask, Button, Dialog, Empty, Menu, Select, Tag, useSay } from "../ui.tsx"
+import { Ask, Button, Dialog, Empty, Menu, type MenuItem, Name, Select, Tag, useContextMenu, useSay } from "../ui.tsx"
 import { homeCollection, useChange, useImport, useNewDrawing } from "./actions.tsx"
 import { PageHead, Problem, saveBlob, workspaceName } from "./parts.tsx"
 import { Preview, repaired } from "./Preview.tsx"
@@ -131,33 +131,35 @@ const Rights = ({ library, onClose }: { readonly library: Library; readonly onCl
 
 const Series = ({ library }: { readonly library: Library }) => {
   const { user } = useMe()
-  const [dialog, setDialog] = useState<"rename" | "remove" | "rights" | null>(null)
+  const [dialog, setDialog] = useState<"remove" | "rights" | null>(null)
+  const [renaming, setRenaming] = useState(false)
   const [shape, setShape] = useState<LibraryItem | null>(null)
   const params = { id: library.id }
   const manages = library.mine
   const fills = allows(library.access, "edit")
   const close = () => setDialog(null)
+  const rename = useChange((name: string) => run(api.libraries.update({ params, payload: { name } })), ["libraries"])
+  const label = t("Actions on the library {name}", { name: library.name })
+  const items: ReadonlyArray<MenuItem> = [
+    { label: t("Export .excalidrawlib"), icon: "dl", onPick: () => exportLibrary(library) },
+    ...(manages
+      ? [
+        { label: t("Rename"), icon: "pen", onPick: () => setRenaming(true) },
+        { label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") }
+      ] as const
+      : [])
+  ]
+  const context = useContextMenu(label, items)
 
   return (
     <section className="series" aria-label={library.name}>
-      <header>
-        <h2>{library.name}</h2>
+      <header {...context.on}>
+        <h2><Name label={t("Name of the library")} value={library.name} editing={renaming} onEdit={manages ? setRenaming : undefined} onDone={(name) => rename.mutate(name)} /></h2>
         {library.workspace !== null && <Tag>{workspaceName(library.workspace, user.id)}</Tag>}
         {!library.mine && <span className="muted small">{t("by {name}", { name: library.owner })}</span>}
         <span className="row push">
           {manages && <Button icon="share" onClick={() => setDialog("rights")}>{t("Share")}</Button>}
-          <Menu
-            label={t("Actions on the library {name}", { name: library.name })}
-            items={[
-              { label: t("Export .excalidrawlib"), icon: "dl", onPick: () => exportLibrary(library) },
-              ...(manages
-                ? [
-                  { label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") },
-                  { label: t("Delete"), icon: "trash", danger: true, onPick: () => setDialog("remove") }
-                ] as const
-                : [])
-            ]}
-          />
+          <Menu label={label} items={items} />
         </span>
       </header>
       {library.items.length === 0
@@ -172,21 +174,9 @@ const Series = ({ library }: { readonly library: Library }) => {
             ))}
           </div>
         )}
+      {context.menu}
       {shape !== null && <Shape item={shape} library={library} edits={fills} onClose={() => setShape(null)} />}
       {dialog === "rights" && <Rights library={library} onClose={close} />}
-      {dialog === "rename" && (
-        <Ask
-          title={t("Rename the library")}
-          field={t("Name")}
-          initial={library.name}
-          action={t("Rename")}
-          onDone={async (name) => {
-            await run(api.libraries.update({ params, payload: { name } }))
-            await refresh("libraries")
-          }}
-          onClose={close}
-        />
-      )}
       {dialog === "remove" && (
         <Ask
           title={t("Delete {title}?", { title: quoted(library.name) })}

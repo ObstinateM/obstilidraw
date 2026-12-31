@@ -5,8 +5,8 @@ import { api, ApiError, raw, run, setLink } from "../api.ts"
 import { t } from "../i18n.ts"
 import { Mark } from "../icons.tsx"
 import { me } from "../queries.ts"
-import { OtherLanguage } from "../pages/parts.tsx"
-import { Button, Empty, Field, LinkButton, Loading, Notice } from "../ui.tsx"
+import { OtherLanguage, Said } from "../pages/parts.tsx"
+import { Button, Empty, Field, LinkButton, Loading } from "../ui.tsx"
 import { Editor } from "./Editor.tsx"
 import type { Opened } from "./EditorPage.tsx"
 
@@ -42,7 +42,7 @@ const Password = ({ onOpen, token }: { readonly token: string; readonly onOpen: 
       <p className="muted">{t("The person who sent you the link knows the password.")}</p>
       <Field label={t("Password")} type="password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} />
       <Button type="submit" kind="primary" className="big" busy={busy}>{t("Open the drawing")}</Button>
-      {problem !== "" && <Notice tone="bad">{problem}</Notice>}
+      <Said problem={problem === "" ? null : problem} />
       <OtherLanguage />
     </form>
   )

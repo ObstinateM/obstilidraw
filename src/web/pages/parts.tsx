@@ -4,7 +4,7 @@ import { raw } from "../api.ts"
 import { LANGUAGES, named, otherLang, setLang, t } from "../i18n.ts"
 import { Icon, type IconName } from "../icons.tsx"
 import { type LocalDrawing, localDrawings, onLocalChange } from "../offline.ts"
-import { Button, copyText, Empty, Field, Select, useSay } from "../ui.tsx"
+import { Button, copyText, Empty, Field, type MenuItem, Select, useContextMenu, useSay } from "../ui.tsx"
 
 export const ROLES: Record<Role, string> = { admin: t("Admin"), member: t("Member") }
 export const RIGHTS: Record<Access, string> = { read: t("Can view"), comment: t("Can comment"), edit: t("Can edit"), manage: t("Can manage") }
@@ -87,6 +87,12 @@ interface Row {
   readonly key: string
   readonly faded?: boolean
   readonly cells: ReadonlyArray<ReactNode>
+  /** Also on a click with the right button. */
+  readonly menu?: { readonly label: string; readonly items: ReadonlyArray<MenuItem> } | undefined
+}
+const Line = ({ children, row }: { readonly row: Row; readonly children: ReactNode }) => {
+  const context = useContextMenu(row.menu?.label ?? "", row.menu?.items ?? [])
+  return <tr role="row" className={row.faded === true ? "faded" : ""} {...context.on}>{children}{context.menu}</tr>
 }
 /** The roles are written out because small screens lay the rows out as blocks, which drops the native ones. */
 export const Table = ({ label, columns, rows }: {
@@ -107,17 +113,22 @@ export const Table = ({ label, columns, rows }: {
       </thead>
       <tbody role="rowgroup">
         {rows.map((row) => (
-          <tr key={row.key} role="row" className={row.faded === true ? "faded" : ""}>
+          <Line key={row.key} row={row}>
             {row.cells.map((cell, i) =>
               i === 0
                 ? <th key="first" role="rowheader" scope="row">{cell}</th>
                 : <td key={columns[i]?.[0]} role="cell" data-label={columns[i]?.[0]}>{cell}</td>
             )}
-          </tr>
+          </Line>
         ))}
       </tbody>
     </table>
   </div>
+)
+
+/** Under a button that sends: `children` as long as nothing went wrong, then what went wrong, in the same place. */
+export const Said = ({ children, problem }: { readonly problem: string | null; readonly children?: ReactNode }) => (
+  <p className={`said ${problem === null ? "muted" : "bad"}`} role={problem === null ? undefined : "alert"}>{problem ?? children}</p>
 )
 
 /** For pages without a menu. */

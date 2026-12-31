@@ -119,14 +119,16 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
         {row(null, t("Now"), Array.from(new Set(crowd)).join(", ") || t("You"))}
         {list.data.map((v) => row(v.id, moment(v.createdAt), v.name !== null ? quoted(nameOf(v.name)) : t("{names}: {what}", { names: v.authors.join(", "), what: v.summary.split(", ").map(heard).join(", ") })))}
       </div>
-      {editable && <p className="muted small">{t("Restoring makes a new version: nothing is lost.")}</p>}
-      <div className="stack tight">
-        {picked !== null && editable && (
+      <div className="dock stack tight">
+        {editable && <p className="muted small">{t("Restoring makes a new version: nothing is lost.")}</p>}
+        {editable && (
           <Button
             kind="primary"
             icon="undo"
             busy={busy}
+            disabled={picked === null}
             onClick={() => void attempt(async () => {
+              if (picked === null) return
               await run(server.drawings.restoreVersion({ params: { id: drawing.id, version: picked } }))
               setPicked(null)
               await refresh("versions", "drawings")
@@ -136,11 +138,12 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
             {t("Restore this version")}
           </Button>
         )}
-        {picked !== null && (
-          <Button
+        <Button
             icon="copy"
             busy={busy}
+            disabled={picked === null}
             onClick={() => void attempt(async () => {
+              if (picked === null) return
               const copy = await run(server.drawings.copyVersion({ params: { id: drawing.id, version: picked } }))
               await refresh("drawings", "collections")
               onShow(null)
@@ -148,9 +151,8 @@ export const HistoryPanel = ({ drawing, editable, onRestored, onShow, session }:
             })}
           >
             {t("Open as a copy")}
-          </Button>
-        )}
-        {editable && <Button icon="text" onClick={() => setNaming(true)}>{picked === null ? t("Name the current version") : t("Name the version")}</Button>}
+        </Button>
+        {editable && <Button icon="text" onClick={() => setNaming(true)}>{t("Name the version")}</Button>}
       </div>
       {naming && (
         <Ask

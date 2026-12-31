@@ -56,9 +56,7 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
         label={t("Service address")}
         type="url"
         placeholder={t("Usual address of the provider")}
-        hint={provider === "openai"
-          ? t("Fill it in for another service with the same format, for example https://api.mistral.ai/v1")
-          : t("Fill it in only if you go through a relay.")}
+        hint={t("Only for a relay, or for another service with the format of OpenAI, for example https://api.mistral.ai/v1")}
         value={baseUrl}
         onChange={(e) => setBaseUrl(e.target.value)}
       />
@@ -66,10 +64,8 @@ const Form = ({ scope, saved }: { readonly scope: Scope; readonly saved: AiSetti
         label={t("Key")}
         type="password"
         autoComplete="off"
-        placeholder={saved?.hasKey === true ? t("A key is saved") : ""}
-        hint={saved?.hasKey === true
-          ? t("Leave it empty to keep the saved key. It is never shown.")
-          : t("Kept on the server, never shown afterwards.")}
+        placeholder={saved?.hasKey === true ? t("Leave it empty to keep the saved key") : ""}
+        hint={t("Kept on the server, never shown afterwards.")}
         value={key}
         onChange={(e) => setKey(e.target.value)}
       />
@@ -91,7 +87,7 @@ const Scoped = ({ scope }: { readonly scope: Scope }) => {
   const [title, text] = TEXTS[scope]
   return (
     <section className="ai-scope" aria-label={title}>
-      <div className="row wrap">
+      <div className="row ai-title">
         <h2>{title}</h2>
         {settings.data?.hasKey === true && <Tag>{t("Key saved")}</Tag>}
       </div>

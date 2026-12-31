@@ -8,12 +8,12 @@ import { allows, type Element, type User } from "../../shared/Domain.ts"
 import { MAX_SELECTED } from "../../shared/Protocol.ts"
 import { alive, bounds } from "../../shared/elements.ts"
 import { api as server, currentLink, run } from "../api.ts"
-import { EDITOR_LANG, named, plural, quoted, rich, t } from "../i18n.ts"
+import { EDITOR_LANG, named, plural, rich, t } from "../i18n.ts"
 import { Icon, type IconName } from "../icons.tsx"
 import { flush, holdDrawing } from "../offline.ts"
 import { client, refresh, threads as threadsQuery } from "../queries.ts"
 import { setTheme, useTheme } from "../theme.ts"
-import { Ask, Button, Empty, LinkButton, Loading, Tag, tip, useSay } from "../ui.tsx"
+import { Button, Empty, LinkButton, Loading, Name, Tag, tip, useSay } from "../ui.tsx"
 import { AssistantPanel } from "./AssistantPanel.tsx"
 import { CommentsPanel, type Draft, Pins } from "./Comments.tsx"
 import { crowdOf, Faces, FollowFrame, useArrivals, useFollow } from "./Crowd.tsx"
@@ -312,11 +312,26 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
     }
   }
   const rename = async (name: string) => {
-    if (!meta.current.isNew) await run(server.drawings.update({ params: { id: drawing.id }, payload: { title: name } }))
     setTitle(name)
-    say(t("The drawing is now called {title}", { title: quoted(name) }))
-    await refresh("drawings", "recent")
+    try {
+      if (!meta.current.isNew) await run(server.drawings.update({ params: { id: drawing.id }, payload: { title: name } }))
+      await refresh("drawings", "recent")
+    } catch (error) {
+      setTitle(title)
+      say.error(error)
+    }
   }
+  const heading = (
+    <h1>
+      <Name
+        label={t("Name of the drawing")}
+        value={title}
+        editing={renaming}
+        onEdit={editable && mode === "full" ? setRenaming : undefined}
+        onDone={(name) => void rename(name)}
+      />
+    </h1>
+  )
   const leave = () => void navigate({ to: "/c/$id", params: { id: drawing.collectionId } })
 
   if (state.status === "denied") {
@@ -354,11 +369,11 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
   )
 
   return (
-    <div className={`editor ${panel === null ? "" : "with-panel"}`}>
+    <div className={`editor ${panel === null ? "" : "with-panel"} ${draft?.placing === true ? "choosing" : ""}`}>
       {narrow && mode !== "embed" && (
         <header className="editor-head">
           {mode === "full" ? <Button kind="ghost" icon="back" aria-label={t("Back to drawings")} onClick={leave} /> : null}
-          <h1 className="clip">{title}</h1>
+          {heading}
           <State status={state.status} pending={state.pending} />
           <span className="push" />
           <Faces crowd={crowd} following={following} max={width < 480 ? 1 : 3} />
@@ -399,7 +414,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         >
           <MainMenu>
             {mode === "full" && <MainMenu.Item icon={<Icon name="back" />} onSelect={leave}>{t("Back to drawings")}</MainMenu.Item>}
-            {mode === "full" && editable && <MainMenu.Item icon={<Icon name="text" />} onSelect={() => setRenaming(true)}>{t("Rename")}</MainMenu.Item>}
+            {mode === "full" && editable && <MainMenu.Item icon={<Icon name="text" />} onSelect={() => setTimeout(() => setRenaming(true))}>{t("Rename")}</MainMenu.Item>}
             {mode === "full" && !opened.isNew && (
               <MainMenu.Item icon={<Icon name="play" />} onSelect={() => void navigate({ to: "/d/$id/present", params: { id: drawing.id } })}>
                 {t("Present")}
@@ -425,11 +440,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
                 <span> /</span>
               </span>
             )}
-            <h1 className="clip">
-              {editable && mode === "full"
-                ? <button type="button" {...tip(t("Rename"))} onClick={() => setRenaming(true)}>{title}</button>
-                : title}
-            </h1>
+            {heading}
             {editable || state.status === "offline" ? <State status={state.status} pending={state.pending} /> : null}
             {!editable && <Tag>{t("View only")}</Tag>}
           </div>
@@ -453,7 +464,13 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         )}
         {over}
         {over === null && <FollowFrame following={following} />}
-        {watched && over === null && following.person === null && (
+        {draft?.placing === true && over === null && (
+          <div className="floating" role="status">
+            <span>{t("Click the drawing where you want to comment.")}</span>
+            <Button onClick={() => setDraft(null)}>{t("Cancel")}</Button>
+          </div>
+        )}
+        {watched && draft?.placing !== true && over === null && following.person === null && (
           <div className="floating" role="status">
             <span>{rich("{name} is presenting this drawing", { name: <strong>{state.live?.presenter.name}</strong> })}</span>
             {currentLink() === null
@@ -463,7 +480,7 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         )}
       </main>
       {panel !== null && api !== null && (
-        <aside className={`panel ${panel === "assistant" && tool === "code" ? "wide" : ""}`} aria-label={PANELS.find(([n]) => n === panel)?.[1]}>
+        <aside className="panel" aria-label={PANELS.find(([n]) => n === panel)?.[1]}>
           <div className="panel-tabs">
             {available.map(([name, label, icon]) => (
               <Button key={name} kind="ghost" icon={icon} aria-label={label} aria-pressed={name === panel} className={name === panel ? "on" : ""} onClick={() => open(name)} />
@@ -497,7 +514,6 @@ const Board = ({ element, files, guestName = null, mode, opened, startPanel, thr
         </aside>
       )}
       {sharing && <ShareDialog drawing={{ ...drawing, title }} user={user} onClose={() => setSharing(false)} />}
-      {renaming && <Ask title={t("Rename the drawing")} field={t("Title")} initial={title} action={t("Rename")} onDone={rename} onClose={() => setRenaming(false)} />}
     </div>
   )
 }

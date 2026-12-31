@@ -37,6 +37,18 @@ export const PublicAccess = ({ id }: { readonly id: string }) => {
   return (
     <>
       <Toggle
+        aside={open && link !== null && (
+          <Button
+            kind="ghost"
+            icon="copy"
+            aria-label={t("Copy the link")}
+            data-note={followAddress(link).replace(/^https?:\/\//, "")}
+            onClick={() => copyText(followAddress(link)).then(
+              () => say(link.hasPassword ? t("Link copied. Remember to give the password too.") : t("Link copied")),
+              say.error
+            )}
+          />
+        )}
         label={t("Access by link without an account")}
         checked={open}
         disabled={!known || busy}
@@ -45,20 +57,6 @@ export const PublicAccess = ({ id }: { readonly id: string }) => {
           else setClosing(true)
         }}
       />
-      {open && link !== null && (
-        <div className="prepare-link">
-          <span className="clip muted small">{followAddress(link).replace(/^https?:\/\//, "")}</span>
-          <Button
-            kind="ghost"
-            icon="copy"
-            aria-label={t("Copy the link")}
-            onClick={() => copyText(followAddress(link)).then(
-              () => say(link.hasPassword ? t("Link copied. Remember to give the password too.") : t("Link copied")),
-              say.error
-            )}
-          />
-        </div>
-      )}
       {closing && (
         <Ask
           title={t("Revoke the public link?")}

@@ -1,6 +1,7 @@
-import { Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
+import { ShareDialog } from "../editor/ShareDialog.tsx"
 import { allows, type Collection, type DrawingSummary, type Person } from "../../shared/Domain.ts"
 import { api, run, urlOf } from "../api.ts"
 import { ago } from "../format.ts"
@@ -8,12 +9,11 @@ import { named, plural, quoted, t } from "../i18n.ts"
 import { forgetDrawing, type LocalDrawing } from "../offline.ts"
 import { collections, refresh, useMe } from "../queries.ts"
 import { useTheme } from "../theme.ts"
-import { Ask, Avatars, Button, Dialog, Menu, type MenuItem, Tag, useSay } from "../ui.tsx"
+import { Ask, Avatars, Button, Dialog, Menu, type MenuItem, Name, Tag, useContextMenu, useSay } from "../ui.tsx"
 import { editLists, LISTS, titleOf, useChange, useMoveDrawing } from "./actions.tsx"
+import { letGo, take, takes, useDragged } from "./drag.tsx"
 import { downloadAs, isWaiting, placeOf, useSmall } from "./parts.tsx"
 import { Preview } from "./Preview.tsx"
-
-export const DRAWING_TYPE = "application/x-obstilidraw-drawing"
 
 const Thumbnail = ({ drawing, local }: { readonly drawing: DrawingSummary; readonly local: LocalDrawing | undefined }) => {
   const dark = useTheme() === "dark"
@@ -61,9 +61,7 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
   const { user } = useMe()
   const all = useQuery(collections)
   const move = useMoveDrawing()
-  // Only whoever manages a workspace may give its drawings to another one.
-  const open = (all.data ?? []).filter((c) =>
-    c.id !== drawing.collectionId && allows(c.access, "edit") && (allows(drawing.workspaceAccess, "manage") || c.workspace.id === drawing.workspace.id))
+  const open = (all.data ?? []).filter((c) => takes(c, drawing))
   const [to, setTo] = useState<Collection | null>(null)
   return (
     <Dialog title={t("Move {title}", { title: titleOf(drawing) })} onClose={onClose}>
@@ -86,8 +84,8 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
               ))}
             </fieldset>
           )}
-        {to !== null && to.workspace.id !== drawing.workspace.id && (
-          <p className="muted">{t("This is another workspace: its people will open the drawing, and those of the present one no longer will.")}</p>
+        {open.some((c) => c.workspace.id !== drawing.workspace.id) && (
+          <p className={`muted ${to === null || to.workspace.id === drawing.workspace.id ? "hushed" : ""}`}>{t("This is another workspace: its people will open the drawing, and those of the present one no longer will.")}</p>
         )}
         <div className="dialog-actions">
           <Button onClick={onClose}>{t("Cancel")}</Button>
@@ -144,7 +142,9 @@ export const DrawingCard = ({ drawing, local, under }: {
   const say = useSay()
   const small = useSmall()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<"rename" | "move" | "export" | "forget" | "leave" | null>(null)
+  const [dialog, setDialog] = useState<"share" | "move" | "export" | "forget" | "leave" | null>(null)
+  const [renaming, setRenaming] = useState(false)
+  const held = useDragged()?.id === drawing.id
   const close = () => setDialog(null)
   const params = { id: drawing.id }
 
@@ -158,6 +158,9 @@ export const DrawingCard = ({ drawing, local, under }: {
       run: () => void navigate({ to: "/d/$id", params: { id: made.id }, search: {} })
     }), { busy: () => t("Copying {title}", { title: titleOf(drawing) }) })
 
+  const rename = useChange((title: string) => run(api.drawings.update({ params, payload: { title } })), ["drawings", "recent"], undefined,
+    { now: (title) => editLists(drawing.id, { title }) })
+
   const onlyHere = local?.isNew === true
   const edits = allows(drawing.access, "edit")
   const moves = allows(drawing.workspaceAccess, "edit")
@@ -165,7 +168,7 @@ export const DrawingCard = ({ drawing, local, under }: {
   const items: ReadonlyArray<MenuItem> = onlyHere
     ? [{ label: t("Delete from this device"), icon: "trash", danger: true, onPick: () => setDialog("forget") }]
     : [
-      ...(edits ? [{ label: t("Rename"), icon: "pen", onPick: () => setDialog("rename") } as const] : []),
+      ...(edits ? [{ label: t("Rename"), icon: "pen", onPick: () => setRenaming(true) } as const, { label: t("Share"), icon: "share", onPick: () => setDialog("share") } as const] : []),
       { label: t("Duplicate"), icon: "copy", onPick: () => copy.mutate() },
       ...(moves ? [{ label: t("Move"), icon: "move", onPick: () => setDialog("move") } as const] : []),
       { label: t("Export"), icon: "dl", onPick: () => setDialog("export") },
@@ -183,42 +186,37 @@ export const DrawingCard = ({ drawing, local, under }: {
       ? t("Opened by {names}", { names: names(drawing.live, user.id) })
       : small && local !== undefined ? t("Available offline") : t("Edited {when}", { when: ago(drawing.updatedAt) }))
 
+  const label = t("Actions on {title}", { title: titleOf(drawing) })
+  const context = useContextMenu(label, [
+    { label: t("Open in a new tab"), icon: "arrow", onPick: () => void window.open(`/d/${drawing.id}`, "_blank", "noopener") },
+    ...items
+  ])
   return (
     <article
-      className={`card ${copy.isPending ? "busy" : ""}`}
+      className={`card ${copy.isPending ? "busy" : ""} ${held ? "held" : ""}`}
       style={{ viewTransitionName: `card-${drawing.id}` }}
-      draggable={moves && !onlyHere}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(DRAWING_TYPE, drawing.id)
-        e.dataTransfer.effectAllowed = "move"
-      }}
+      draggable={moves && !onlyHere && !renaming}
+      onDragStart={(e) => take(e, drawing)}
+      onDragEnd={letGo}
+      {...context.on}
     >
-      <Link to="/d/$id" params={params} search={{}} draggable={false}>
+      {/* It covers the whole card, under the title and the actions. */}
+      <Link to="/d/$id" params={params} search={{}} draggable={false} aria-label={`${drawing.title}, ${state}`}>
         <span className="sheet lift"><Thumbnail drawing={drawing} local={local} /></span>
-        <span className="card-foot">
-          <span className="grow">
-            <strong className="clip">{drawing.title}</strong>
-            <span className={`small clip ${live && !waiting && under === undefined ? "state-live" : "muted"}`}>{state}</span>
-          </span>
-          {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "{n} mention", "{n} mentions")}</Tag>}
-          <Avatars people={others} live={drawing.live} size={26} max={3} note={t("On this drawing right now")} />
-        </span>
       </Link>
-      <Menu label={t("Actions on {title}", { title: titleOf(drawing) })} items={items} />
-      {dialog === "rename" && (
-        <Ask
-          title={t("Rename the drawing")}
-          field={t("Name")}
-          initial={drawing.title}
-          action={t("Rename")}
-          onDone={async (title) => {
-            const renamed = await run(api.drawings.update({ params, payload: { title } }))
-            editLists(drawing.id, { title: renamed.title })
-            await refresh("drawings", "recent")
-          }}
-          onClose={close}
-        />
-      )}
+      <div className="card-foot">
+          <div className="grow">
+            <strong><Name label={t("Name of the drawing")} value={drawing.title} editing={renaming} onEdit={edits && !onlyHere ? setRenaming : undefined} onDone={(title) => rename.mutate(title)} /></strong>
+            <span className={`small clip ${live && !waiting && under === undefined ? "state-live" : "muted"}`}>{state}</span>
+          </div>
+          {drawing.mentions > 0 && <Tag>{plural(drawing.mentions, "{n} mention", "{n} mentions")}</Tag>}
+          <Link to="/d/$id" params={params} search={{}} draggable={false} tabIndex={-1} className="card-faces">
+            <Avatars people={others} live={drawing.live} size={26} max={3} note={t("On this drawing right now")} />
+          </Link>
+      </div>
+      <Menu label={label} items={items} />
+      {context.menu}
+      {dialog === "share" && <ShareDialog drawing={drawing} user={user} onClose={close} />}
       {dialog === "move" && <Move drawing={drawing} onClose={close} />}
       {dialog === "export" && <Export drawing={drawing} onClose={close} />}
       {dialog === "leave" && (

@@ -12,7 +12,8 @@
 .editor-title { position: absolute; z-index: 4; left: 62px; top: 16px; height: var(--control); max-width: calc(50% - 350px); display: flex; align-items: center; gap: var(--s2); font-size: var(--text-3); pointer-events: none; }
 .editor-title > * { pointer-events: auto; flex: none; }
 .editor-title h1 { flex: 0 1 auto; font-size: var(--text-3); font-weight: 600; min-width: 48px; }
-.editor-title h1 button { padding: 0; border: 0; background: none; font: inherit; cursor: text; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-title input.name { width: auto; min-width: 100%; field-sizing: content; }
+.editor-title:has(input.name) .state { visibility: hidden; }
 .editor-title .where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .editor-title .where a { color: var(--muted); text-decoration: none; }
 .editor-title .where a:hover { color: var(--ink); text-decoration: underline; }
@@ -35,7 +36,7 @@
 .pins { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
 .pin { transition: box-shadow var(--fast), border-color var(--fast); animation: appear var(--normal); position: absolute; transform: translate(0, -100%); display: flex; align-items: center; justify-content: center; width: var(--control); height: var(--control); padding: 0; border: 2px solid var(--rim); border-radius: 50% 50% 50% 4px; color: var(--on-avatar); font-weight: 700; box-shadow: var(--shadow-lift); cursor: pointer; pointer-events: auto; }
 .pin:hover { box-shadow: 0 0 0 3px var(--primary); }
-.pin.on { border-color: var(--primary); width: var(--control-l); height: var(--control-l); }
+.pin.on { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary); }
 .pin.done { opacity: .6; }
 .pin.new { background: var(--primary); color: var(--on-primary); pointer-events: none; }
 .placing { position: absolute; inset: 0; width: 100%; border: 0; background: none; cursor: crosshair; pointer-events: auto; }
@@ -51,25 +52,27 @@
 .over .editor-title { left: 20px; }
 
 /* Side panel */
-.panel { flex: 0 0 360px; display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); border-left: 1px solid var(--line); background: var(--island); }
-.panel.wide { flex-basis: 440px; }
+.panel { flex: 0 0 360px; display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; scrollbar-gutter: stable; padding: var(--s3) var(--s4) var(--s4); border-left: 1px solid var(--line); background: var(--island); }
 .panel > * { flex: none; }
 .panel-tabs { display: flex; align-items: center; gap: var(--s1); padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }
 .panel .empty { padding: var(--s7) var(--s2); }
 .panel .empty h2 { font-size: var(--text-6); }
-.panel-foot { padding-top: var(--s4); border-top: 1px solid var(--line); }
+/* What one writes or decides stays at the foot, in sight: it appears there without pushing the list. */
+.dock { position: sticky; bottom: 0; z-index: 1; margin: auto calc(var(--s4) * -1) calc(var(--s4) * -1); padding: var(--s4); border-top: 1px solid var(--line); background: var(--island); }
+.panel-foot { margin-top: auto; padding-top: var(--s4); border-top: 1px solid var(--line); }
 .panel .box { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4); }
-.panel pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.panel pre { max-height: 320px; overflow: auto; scrollbar-gutter: stable; white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-preview { width: 100%; height: 260px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
 
-.thread { transition: background-color var(--normal), padding var(--normal) var(--ease); display: flex; flex-direction: column; gap: var(--s3); padding: 0 var(--s4); }
-.thread.on { padding: var(--s4); border-radius: var(--radius); background: var(--hi); }
+.thread { transition: background-color var(--normal); display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--radius); }
+.thread + .thread { margin-top: calc(var(--s3) * -1); }
+.thread.on { background: var(--hi); }
 .comment { display: flex; gap: var(--s2); }
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mention { color: var(--on-selected); }
 .composer { position: relative; display: flex; flex-direction: column; gap: var(--s2); }
 .composer label { display: flex; flex-direction: column; gap: var(--s2); }
-.mentions { list-style: none; margin: calc(var(--s1) * -1) 0 0; padding: var(--s2); border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow); }
+.mentions { position: absolute; bottom: 100%; left: 0; right: 0; list-style: none; margin: 0; padding: var(--s2); border-radius: var(--radius); background: var(--island); box-shadow: var(--shadow-lift); }
 .mentions button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: var(--control); padding: 0 var(--s2); border: 0; border-radius: var(--radius-s); background: none; text-align: left; cursor: pointer; }
 .mentions button.on, .mentions button:hover { background: var(--mid); }
 
@@ -93,7 +96,7 @@
 .share-people { flex: 1.2 1 360px; }
 .share-link { flex: 1 1 320px; border-left: 1px solid var(--line); }
 .share-link h3 { font-size: var(--text-4); }
-.dialog .share form { flex-direction: row; padding: 0; }
+.dialog .share form { flex-direction: row; align-items: center; gap: var(--s2); padding: 0; }
 .dialog .share .share-people .select { flex: none; }
 .share-embed summary { min-height: var(--control); display: flex; align-items: center; gap: var(--s2); font-size: var(--text-2); font-weight: 600; cursor: pointer; }
 .share-embed summary::-webkit-details-marker { display: none; }
@@ -108,12 +111,15 @@
 
 /* Phones */
 .editor-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
-.editor-head h1 { font-size: var(--text-5); }
+.editor-head h1 { min-width: 0; font-size: var(--text-5); }
+.editor-head h1:has(input.name) { flex: 1; }
 .editor:has(> .editor-head) { flex-direction: column; }
 /* Beside the canvas, the panel would leave it as narrow as a phone. Excalidraw would then change its layout, move the panel, and start again without end. */
 @media (max-width: 1180px) {
-  .panel, .panel.wide { position: fixed; inset: 0 0 0 auto; z-index: var(--z-bar); width: min(400px, 100vw); box-shadow: var(--shadow-dialog); }
+  .panel { position: fixed; inset: 0 0 0 auto; z-index: var(--z-bar); width: min(400px, 100vw); box-shadow: var(--shadow-dialog); }
 }
 @media (max-width: 800px) {
+  /* The panel covers the drawing, where the next tap is expected. */
+  .editor.choosing > .panel { visibility: hidden; }
   .share-link { border-left: 0; border-top: 1px solid var(--line); }
 }

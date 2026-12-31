@@ -294,29 +294,27 @@ const Speaker = ({ drawing, session }: Opened) => {
         </section>
         <section className="speaker-side" aria-label={t("Only for you")}>
           <Next slide={next} show={show} />
+          <Audience live={floor.live} />
           <div>
             <h2>Notes</h2>
             {slide.notes.trim() === "" ? <p className="muted">{t("No notes for this slide.")}</p> : <p className="speaker-notes">{slide.notes}</p>}
           </div>
-          <Audience live={floor.live} />
         </section>
       </main>
     </div>
   )
 }
 
-const Next = ({ show, slide }: { readonly slide: SlideView | undefined; readonly show: Show }) =>
-  slide === undefined
-    ? <h2>{t("Last slide")}</h2>
-    : (
-      <div>
-        <h2>{t("Next: {title}", { title: slide.title })}</h2>
-        <div className="speaker-next"><Slide slide={slide} show={show} /></div>
-      </div>
-    )
+const Next = ({ show, slide }: { readonly slide: SlideView | undefined; readonly show: Show }) => (
+  <div>
+    <h2 className="clip">{slide === undefined ? t("Last slide") : t("Next: {title}", { title: slide.title })}</h2>
+    <div className="speaker-next">{slide === undefined ? <div className="slide" /> : <Slide slide={slide} show={show} />}</div>
+  </div>
+)
 
 const Audience = ({ live }: { readonly live: Live | null }) => {
   const followers = live?.followers ?? []
+  const hands = live?.hands ?? []
   const guests = followers.filter((p) => p.userId === null)
   // One person with two tabs open is still one person.
   const members = Array.from(new Map(followers.flatMap((p) => (p.userId === null ? [] : [[p.userId, p] as const]))).values())
@@ -324,19 +322,16 @@ const Audience = ({ live }: { readonly live: Live | null }) => {
   return (
     <div>
       <h2>{count === 0 ? t("Nobody is following yet") : plural(count, "{n} person is following", "{n} people are following")}</h2>
-      {count > 0 && (
-        <div className="speaker-people">
-          {members.length > 0 && <Avatars people={members} size={34} />}
-          {guests.length > 0 && <span className="muted">{members.length > 0
-                ? plural(guests.length, "and {n} guest", "and {n} guests")
-                : plural(guests.length, "{n} guest", "{n} guests")}</span>}
-        </div>
-      )}
-      <div role="status">
-        {(live?.hands ?? []).map((p) => (
-          <p key={p.id} className="speaker-hand"><Icon name="hand2" />{t("{name} wants to speak", { name: p.name })}</p>
-        ))}
+      {/* Both lines are there from the start: people come and go without moving the notes. */}
+      <div className="speaker-people">
+        {members.length > 0 && <Avatars people={members} size={34} />}
+        {guests.length > 0 && <span className="muted">{members.length > 0
+              ? plural(guests.length, "and {n} guest", "and {n} guests")
+              : plural(guests.length, "{n} guest", "{n} guests")}</span>}
       </div>
+      <p role="status" className="speaker-hand">
+        {hands.length > 0 && <><Icon name="hand2" /><span className="clip">{hands.map((p) => t("{name} wants to speak", { name: p.name })).join(", ")}</span></>}
+      </p>
     </div>
   )
 }

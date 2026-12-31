@@ -5,9 +5,9 @@ import { api, run } from "../api.ts"
 import { ago, capital } from "../format.ts"
 import { t } from "../i18n.ts"
 import { presence, useMe } from "../queries.ts"
-import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, Select, Tag, tip, useSay } from "../ui.tsx"
+import { Avatar, Bones, Button, Dialog, Empty, Field, Menu, type MenuItem, Select, Tag, tip, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
-import { Pending } from "./Invitations.tsx"
+import { Pending, useInviteLinks } from "./Invitations.tsx"
 import { CopyField, PageHead, Problem, ROLES, SelectField, Table } from "./parts.tsx"
 
 const ROLE_OPTIONS: ReadonlyArray<readonly [Role, string]> = [["member", ROLES.member], ["admin", ROLES.admin]]
@@ -89,6 +89,14 @@ const People = ({ children }: { readonly children: ReactNode }) => {
         : disabled === true ? t("The account of {name} is disabled", { name }) : t("The account of {name} is enabled again", { name }))
   )
   if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Bones faces />
+  const actions = (u: (typeof all.data)[number]): ReadonlyArray<MenuItem> => [
+    ...(instance.passwords && !u.disabled
+      ? [{ label: t("New password"), icon: "link" as const, onPick: () => reset.mutate({ id: u.id, name: u.name }) }]
+      : []),
+    u.disabled
+      ? { label: t("Enable the account"), icon: "check", onPick: () => change.mutate({ id: u.id, name: u.name, disabled: false }) }
+      : { label: t("Disable the account"), icon: "lock", danger: true, onPick: () => change.mutate({ id: u.id, name: u.name, disabled: true }) }
+  ]
   return (
     <>
     {link !== null && <ResetLink {...link} onClose={() => setLink(null)} />}
@@ -98,6 +106,7 @@ const People = ({ children }: { readonly children: ReactNode }) => {
       rows={all.data.map((u) => ({
         key: u.id,
         faded: u.disabled,
+        menu: u.id === me.id ? undefined : { label: t("Actions on the account of {name}", { name: u.name }), items: actions(u) },
         cells: [
           <span key="who" className="person who">
             <Avatar person={u} size={34} live={online.has(u.id)} named />
@@ -121,14 +130,7 @@ const People = ({ children }: { readonly children: ReactNode }) => {
             <Menu
               key="menu"
               label={t("Actions on the account of {name}", { name: u.name })}
-              items={[
-                ...(instance.passwords && !u.disabled
-                  ? [{ label: t("New password"), icon: "link" as const, onPick: () => reset.mutate({ id: u.id, name: u.name }) }]
-                  : []),
-                u.disabled
-                  ? { label: t("Enable the account"), icon: "check", onPick: () => change.mutate({ id: u.id, name: u.name, disabled: false }) }
-                  : { label: t("Disable the account"), icon: "lock", danger: true, onPick: () => change.mutate({ id: u.id, name: u.name, disabled: true }) }
-              ]}
+              items={actions(u)}
             />
           )
         ]
@@ -142,6 +144,7 @@ const People = ({ children }: { readonly children: ReactNode }) => {
 export const AccountsPage = () => {
   const { user } = useMe()
   const [inviting, setInviting] = useState(false)
+  const links = useInviteLinks()
   const [link, setLink] = useState<Invite | null>(null)
   if (user.role !== "admin") return <Empty title={t("This page is for admins only")} />
   return (
@@ -150,7 +153,7 @@ export const AccountsPage = () => {
         {t("Everybody has a workspace of their own, and invites whoever they want to it.")}
       </PageHead>
       <People>
-        <div className="accounts-foot"><Pending filter={(i) => i.workspaceId === null && i.drawingId === null} /></div>
+        <div className="accounts-foot"><Pending links={links} filter={(i) => i.workspaceId === null && i.drawingId === null} /></div>
       </People>
       {inviting && (
         <NewInvite

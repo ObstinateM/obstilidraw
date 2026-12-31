@@ -31,18 +31,21 @@ const Exports = ({ id, scene, slides, title }: {
   readonly scene: Scene
 }) => {
   const say = useSay()
-  const [at, setAt] = useState<{ readonly format: keyof typeof FORMATS; readonly done: number } | null>(null)
+  const [at, setAt] = useState<keyof typeof FORMATS | null>(null)
   const make = async (format: keyof typeof FORMATS) => {
-    setAt({ format, done: 0 })
+    setAt(format)
+    const task = say.busy(t("Making the {format} file", { format: FORMATS[format] }))
     try {
       const { toPdf, toPptx } = await import("./files.ts")
       const missing = Array.from(fileIds(scene.elements)).filter((f) => scene.files[f] === undefined)
       const complete = { ...scene, files: { ...scene.files, ...filesRecord(await fetchFiles(id, missing)) } }
-      const blob = await (format === "pdf" ? toPdf : toPptx)(title, slides, complete, (done) => setAt({ format, done }))
+      const blob = await (format === "pdf" ? toPdf : toPptx)(title, slides, complete, (done) =>
+        task.update(t("{format} {done} of {total}", { format: FORMATS[format], done, total: slides.length })))
       saveBlob(blob, `${title}.${format}`)
+      task.done()
     } catch (error) {
       console.error(error)
-      say.error(new Error(t("The {format} file could not be made. Try again in a moment.", { format: FORMATS[format] })))
+      task.fail(new Error(t("The {format} file could not be made. Try again in a moment.", { format: FORMATS[format] })))
     } finally {
       setAt(null)
     }
@@ -51,12 +54,12 @@ const Exports = ({ id, scene, slides, title }: {
     <Button
       key={format}
       icon="dl"
-      busy={at?.format === format}
+      busy={at === format}
       disabled={at !== null}
       title={t("Download as {format}", { format: FORMATS[format] })}
       onClick={() => void make(format)}
     >
-      {at?.format === format && at.done > 0 ? t("{format} {done} of {total}", { format: FORMATS[format], done: at.done, total: slides.length }) : FORMATS[format]}
+      {FORMATS[format]}
     </Button>
   ))
 }

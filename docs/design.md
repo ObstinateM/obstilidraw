@@ -17,9 +17,10 @@ The interface follows the look of Excalidraw: violet accent, white islands with 
 | Show people | `Avatar`, `Avatars` (with `live` for those who are there), `PersonLine` in a list |
 | Open details without leaving the page | `HoverCard`: pointer, click and keyboard |
 | List things | `<ul className="list">`. Every line has the height of `--row` |
-| Turn on or off at once | `Toggle` |
+| Turn on or off at once | `Toggle`. What it opens sits on the same line, in `aside` |
 | Change a value in a list | `Select` with `className="select quiet"`: it reads as text, and shows it can change under the pointer |
-| Do what is seldom done | `Menu`, beside the title of what it acts on. Never over a drawing, never a row of buttons at the foot of a dialog |
+| Change a name | `Name`: the text itself becomes a field of the same size. No dialog |
+| Do what is seldom done | `Menu`, beside the title of what it acts on, and the same `items` in `useContextMenu` for the right button. Never over a drawing, never a row of buttons at the foot of a dialog |
 | Switch between two or three views | `Segments` |
 | Explain, warn or refuse in place | `Notice` |
 | Say what just happened | `say(t("Link copied"))`, with an action when it can be undone |
@@ -29,7 +30,10 @@ The interface follows the look of Excalidraw: violet accent, white islands with 
 ## Rules
 
 - Every text exists in English and in French. Write the English in the code, `t("Move {title}", { title })`, and its French in `src/web/french.ts`: a missing one is a type error. `plural` counts, `rich` puts elements inside a sentence, `heard` translates what the server says, `named` the names it gives. Leave room: French is often a third longer.
-- Nothing moves by itself. What is loading already has its final size, a busy button keeps its width, a message appears under or over what is there. `tests/e2e/feel.spec.ts` measures it on every page, wide and on a phone.
+- Nothing moves, ever. What is loading already has its final size, a busy button keeps its width, a message appears over what is there or in a place kept for it (`Said`, `.hushed`).
+- What opens never pushes what is around it. It takes the place of a label (`Toggle`), goes to the foot of the panel (`.dock`), or comes last in a dialog, which hangs from the top and only grows downwards.
+- Whatever scrolls keeps the room of its scroll bar: `scrollbar-gutter: stable` beside every `overflow: auto`. `tests/design.test.ts` checks it, and `tests/e2e/feel.spec.ts` measures the rest, wide and on a phone.
+- What is dragged is shown small, beside the pointer. Where it can go stands out, everything else steps back.
 - Every action answers: pressed at once, a message when it takes time, a message when it is done, and "Undo" when that is possible.
 - A change that the server will most likely accept is shown before the answer (`now` in `useChange`), and taken back when it is refused.
 - Motion says where something comes from. `--fast` answers the pointer, `--normal` shows something, `--slow` moves something large. People who ask for less motion get none.
