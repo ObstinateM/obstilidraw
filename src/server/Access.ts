@@ -16,21 +16,25 @@ export interface DrawingAccess {
   readonly viaLink: boolean
 }
 
-/** The rights one row gives, before any link: its owner, then the workspace, then the drawing by itself. */
+/** The rights one row gives, before any link: the workspace, then the drawing by itself. */
 export interface Rights {
-  readonly ownerId: string
   readonly inWorkspace: Level | null
   readonly onDrawing: Level | null
 }
-export const levelOf = (rights: Rights, userId: string, key: { readonly write: boolean } | null): Level | null =>
-  cap(key, strongest(rights.ownerId === userId ? "manage" : null, rights.inWorkspace, rights.onDrawing))
+export const levelOf = (rights: Rights, key: { readonly write: boolean } | null): Level | null =>
+  cap(key, strongest(rights.inWorkspace, rights.onDrawing))
+
+/** The workspace whose id is in this column, as the pages know it. A personal one goes by the name of its owner. */
+export const workspaceOf = (sql: PgClient.PgClient, column: "c.workspace_id" | "l.workspace_id") =>
+  sql`(SELECT json_build_object('id', w.id, 'name', coalesce(w.name, p.name), 'personal', w.personal_of IS NOT NULL)
+    FROM workspaces w LEFT JOIN users p ON p.id = w.personal_of WHERE w.id = ${sql(column)})`
 
 /** For lists, which read the rights of many drawings at once: `d` is the drawing and `c` its collection. */
 export const rightsOn = (sql: PgClient.PgClient, userId: string | null) => ({
-  columns: sql`c.owner_id, wm.access AS in_workspace, dm.access AS on_drawing`,
-  joins: sql`LEFT JOIN workspace_members wm ON wm.owner_id = c.owner_id AND wm.user_id = ${userId}
+  columns: sql`wm.access AS in_workspace, dm.access AS on_drawing`,
+  joins: sql`LEFT JOIN workspace_members wm ON wm.workspace_id = c.workspace_id AND wm.user_id = ${userId}
     LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = ${userId}`,
-  visible: sql`(c.owner_id = ${userId} OR wm.access IS NOT NULL OR dm.access IS NOT NULL)`
+  visible: sql`(wm.access IS NOT NULL OR dm.access IS NOT NULL)`
 })
 
 /**
@@ -39,29 +43,28 @@ export const rightsOn = (sql: PgClient.PgClient, userId: string | null) => ({
  */
 export const circleOf = (sql: PgClient.PgClient, userId: string) =>
   sql`(WITH mine AS (
-      SELECT ${userId}::uuid AS owner_id UNION SELECT owner_id FROM workspace_members WHERE user_id = ${userId}
+      SELECT workspace_id FROM workspace_members WHERE user_id = ${userId}
     ), shown AS (
-      SELECT d.id, c.owner_id FROM drawings d JOIN collections c ON c.id = d.collection_id
-      WHERE d.deleted_at IS NULL AND (c.owner_id IN (SELECT owner_id FROM mine)
+      SELECT d.id, c.workspace_id FROM drawings d JOIN collections c ON c.id = d.collection_id
+      WHERE d.deleted_at IS NULL AND (c.workspace_id IN (SELECT workspace_id FROM mine)
         OR EXISTS (SELECT 1 FROM drawing_members m WHERE m.drawing_id = d.id AND m.user_id = ${userId}))
-    ), places AS (SELECT owner_id FROM mine UNION SELECT owner_id FROM shown)
-    SELECT owner_id FROM places
-    UNION SELECT user_id FROM workspace_members WHERE owner_id IN (SELECT owner_id FROM places)
+    ), places AS (SELECT workspace_id FROM mine UNION SELECT workspace_id FROM shown)
+    SELECT user_id FROM workspace_members WHERE workspace_id IN (SELECT workspace_id FROM places)
     UNION SELECT user_id FROM drawing_members WHERE drawing_id IN (SELECT id FROM shown))`
 
 /** The people who may open a drawing without its link. */
 export const audienceOf = (sql: PgClient.PgClient, drawingId: string) =>
-  sql`(SELECT c.owner_id FROM drawings d JOIN collections c ON c.id = d.collection_id WHERE d.id = ${drawingId}
-    UNION SELECT w.user_id FROM drawings d JOIN collections c ON c.id = d.collection_id
-      JOIN workspace_members w ON w.owner_id = c.owner_id WHERE d.id = ${drawingId}
+  sql`(SELECT w.user_id FROM drawings d JOIN collections c ON c.id = d.collection_id
+      JOIN workspace_members w ON w.workspace_id = c.workspace_id WHERE d.id = ${drawingId}
     UNION SELECT user_id FROM drawing_members WHERE drawing_id = ${drawingId})`
 
 /**
  * The only place that decides who may do what.
  *
- * Every person has one workspace, named after their own id. They manage
- * everything in it. Others come in by invitation: to the whole workspace, drafts
- * included, or to one drawing. Admins run the instance and see nothing more than
+ * Every person has a workspace of their own, whose id is theirs, and anybody may
+ * make others with a name, to share. Whoever manages a workspace decides who
+ * comes in. Others come by invitation: to the whole workspace, drafts included,
+ * or to one drawing. Admins run the instance and see nothing more than
  * anybody else. A drawing in the trash is only reachable by those who may edit it.
  *
  * The caller is a request service on purpose.
@@ -70,8 +73,7 @@ export const audienceOf = (sql: PgClient.PgClient, drawingId: string) =>
 export class Access extends Context.Service<Access, {
   drawing(id: string, need: Level): Effect.Effect<DrawingAccess, NotFound | Forbidden | Unauthorized, CurrentCaller>
   collection(id: string, need: Level): Effect.Effect<Level, NotFound | Forbidden | Unauthorized, CurrentCaller>
-  /** `ownerId` is the person whose workspace it is. */
-  workspace(ownerId: string, need: Level): Effect.Effect<Level, NotFound | Forbidden, CurrentCaller>
+  workspace(id: string, need: Level): Effect.Effect<Level, NotFound | Forbidden, CurrentCaller>
 }>()("obstilidraw/Access") {
   static readonly layer = Layer.effect(
     Access,
@@ -82,10 +84,10 @@ export class Access extends Context.Service<Access, {
         const { key, user } = yield* CurrentCaller
         if (user === null) return null
         if (key !== null && key.collectionId !== null && key.collectionId !== id) return null
-        const rows = yield* sql<Rights>`SELECT c.owner_id, w.access AS in_workspace, NULL AS on_drawing FROM collections c
-          LEFT JOIN workspace_members w ON w.owner_id = c.owner_id AND w.user_id = ${user.id}
+        const rows = yield* sql<Rights>`SELECT w.access AS in_workspace, NULL AS on_drawing FROM collections c
+          LEFT JOIN workspace_members w ON w.workspace_id = c.workspace_id AND w.user_id = ${user.id}
           WHERE c.id = ${id}`
-        return rows[0] === undefined ? null : levelOf(rows[0], user.id, key)
+        return rows[0] === undefined ? null : levelOf(rows[0], key)
       })
 
       const drawing = Effect.fn("Access.drawing")(function*(id: string, need: Level) {
@@ -137,12 +139,11 @@ export class Access extends Context.Service<Access, {
         return access
       }, Effect.catchTag("SqlError", Effect.die))
 
-      const workspace = Effect.fn("Access.workspace")(function*(ownerId: string, need: Level) {
+      const workspace = Effect.fn("Access.workspace")(function*(id: string, need: Level) {
         const { key, user } = yield* CurrentCaller
         const rows = user === null || (key !== null && key.collectionId !== null) ? [] : yield* sql<Rights>`
-          SELECT u.id AS owner_id, w.access AS in_workspace, NULL AS on_drawing FROM users u
-          LEFT JOIN workspace_members w ON w.owner_id = u.id AND w.user_id = ${user.id} WHERE u.id = ${ownerId}`
-        const access = user === null || rows[0] === undefined ? null : levelOf(rows[0], user.id, key)
+          SELECT access AS in_workspace, NULL AS on_drawing FROM workspace_members WHERE workspace_id = ${id} AND user_id = ${user.id}`
+        const access = rows[0] === undefined ? null : levelOf(rows[0], key)
         if (access === null) return yield* new NotFound({ message: says("This workspace does not exist or is not open to you") })
         if (!allows(access, need)) return yield* new Forbidden({ message: says("Your rights on this workspace do not allow this") })
         return access

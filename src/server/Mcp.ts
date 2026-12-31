@@ -705,10 +705,10 @@ const writing = <T extends Tool.Any>(tool: T, destructive: boolean): T =>
 const Tools = Toolkit.make(
   reading(Tool.make("list_collections", {
     ...common,
-    description: "Lists the collections (folders of drawings) you can open, whose workspace each one is in, and what you may do there: read, comment, edit or manage. The personal ones hold drafts.",
+    description: "Lists the collections (folders of drawings) you can open, the workspace each one is in, and what you may do there: read, comment, edit or manage. The personal ones hold drafts.",
     success: Schema.Struct({
       collections: Schema.Array(Schema.Struct({
-        id: Schema.String, name: Schema.String, owner: Schema.String, personal: Schema.Boolean, access: Schema.String, drawings: Schema.Finite
+        id: Schema.String, name: Schema.String, workspace: Schema.String, personal: Schema.Boolean, access: Schema.String, drawings: Schema.Finite
       }))
     })
   })),
@@ -821,12 +821,12 @@ const Handlers = Tools.toLayer(Effect.gen(function*() {
   return {
     list_collections: Effect.fn(function*() {
       const user = yield* requireUser()
-      const rows = yield* sql<{ id: string; name: string; owner: string; personal: boolean; drawings: number }>`
-        SELECT c.id, c.name, o.name AS owner, c.personal_of IS NOT NULL AS personal,
+      const rows = yield* sql<{ id: string; name: string; workspace: string; personal: boolean; drawings: number }>`
+        SELECT c.id, c.name, coalesce(s.name, o.name) AS workspace, c.personal_of IS NOT NULL AS personal,
           (SELECT count(*)::int FROM drawings d WHERE d.collection_id = c.id AND d.deleted_at IS NULL) AS drawings
-        FROM collections c JOIN users o ON o.id = c.owner_id
-        WHERE c.owner_id = ${user.id} OR EXISTS (SELECT 1 FROM workspace_members w WHERE w.owner_id = c.owner_id AND w.user_id = ${user.id})
-        ORDER BY c.owner_id <> ${user.id}, lower(o.name), c.personal_of IS NULL, lower(c.name)`.pipe(Effect.orDie)
+        FROM collections c JOIN workspaces s ON s.id = c.workspace_id LEFT JOIN users o ON o.id = s.personal_of
+        WHERE EXISTS (SELECT 1 FROM workspace_members w WHERE w.workspace_id = s.id AND w.user_id = ${user.id})
+        ORDER BY s.id <> ${user.id}, s.personal_of IS NOT NULL, lower(coalesce(s.name, o.name)), c.personal_of IS NULL, lower(c.name)`.pipe(Effect.orDie)
       const collections = yield* Effect.forEach(rows, (row) =>
         access.collection(row.id, "read").pipe(Effect.map((level) => [{ ...row, access: level }]), Effect.orElseSucceed(() => [])))
       return { collections: collections.flat() }

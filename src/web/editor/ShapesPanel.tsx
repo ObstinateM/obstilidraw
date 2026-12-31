@@ -131,7 +131,7 @@ export const ShapesPanel = ({ api }: { readonly api: ExcalidrawImperativeAPI }) 
       )}
       {shown.map((l) => (
         <section key={l.id}>
-          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.shared && <Tag>{t("Shared")}</Tag>}</div>
+          <div className="row shapes-title"><h3 className="clip">{l.name}</h3>{l.workspace !== null && <Tag>{t("Shared")}</Tag>}</div>
           <div className="shapes">{l.items.map((i) => <Shape key={i.id} api={api} item={i} />)}</div>
         </section>
       ))}

@@ -92,8 +92,6 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       const [saved] = yield* sql<{ key: string }>`SELECT storage_key AS key FROM files`
 
       // As version 0.3 would have saved it.
-      yield* sql`UPDATE collections SET name = 'Brouillons' WHERE personal_of = ${a.user.id}`
-      yield* sql`UPDATE versions SET summary = '1 ajouté, 2 modifiés, 3 supprimés' WHERE drawing_id = ${made.id}`
 
       const backup = yield* backups.create
       assert.isNull(yield* settings.get("backupError", null))
@@ -115,9 +113,6 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
 
       const back = yield* a.as(drawings.get(made.id))
       assert.strictEqual(back.title, "Été à la plage")
-      assert.strictEqual(back.collectionName, "Drafts")
-      const summaries = yield* sql<{ summary: string }>`SELECT DISTINCT summary FROM versions WHERE drawing_id = ${made.id}`
-      assert.deepStrictEqual(summaries.map((v) => v.summary), ["1 added, 2 changed, 3 deleted"])
       assert.strictEqual(back.elements.find((e) => e.id === "two")?.["text"], words)
       assert.deepStrictEqual(new Uint8Array((yield* a.as(drawings.file(made.id, "img"))).data), PNG)
       yield* Effect.flip(a.as(drawings.get(later.id)))
@@ -149,26 +144,30 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       const a = yield* person("Ancienne")
       const b = yield* person("Lecteur", "member")
       const team = crypto.randomUUID()
-      yield* sql`INSERT INTO collections (id, name, owner_id, created_by) VALUES (${team}, 'Équipe', ${a.user.id}, ${a.user.id})`
+      yield* sql`INSERT INTO collections (id, name, workspace_id, created_by) VALUES (${team}, 'Équipe', ${a.user.id}, ${a.user.id})`
       const made = yield* a.as(drawings.create({ title: "Commun", collectionId: team }))
+      // Until version 0.3 the server stored its words in French.
+      yield* sql`UPDATE collections SET name = 'Brouillons' WHERE personal_of = ${a.user.id}`
+      yield* sql`UPDATE versions SET summary = '1 ajouté, 2 modifiés, 3 supprimés' WHERE drawing_id = ${made.id}`
       const whole = unzipSync(yield* backups.read((yield* backups.create).key))
       const manifest = JSON.parse(new TextDecoder().decode(whole["manifest.json"]))
       const rows = (name: string) => new TextDecoder().decode(whole[`tables/${name}.jsonl`]).split("\n").filter((l) => l !== "").map((l) => JSON.parse(l))
-      const { "tables/workspace_members.jsonl": _, ...rest } = whole
+      const { "tables/workspace_members.jsonl": _, "tables/workspaces.jsonl": __, ...rest } = whole
       const lines = (all: ReadonlyArray<object>) => strToU8(all.map((r) => `${JSON.stringify(r)}\n`).join(""))
       const old = {
         ...rest,
         "tables/users.jsonl": lines(rows("users").map((u) => ({ ...u, role: u.id === b.user.id ? "read" : u.role === "member" ? "edit" : u.role }))),
-        "tables/collections.jsonl": lines(rows("collections").map(({ owner_id: _, ...c }) => ({ ...c, team_access: null }))),
+        "tables/collections.jsonl": lines(rows("collections").map(({ workspace_id: _, ...c }) => ({ ...c, team_access: null }))),
         "tables/collection_members.jsonl": lines([{ collection_id: team, user_id: b.user.id, access: "edit" }]),
         "manifest.json": strToU8(JSON.stringify({
           ...manifest,
-          schema: 3,
+          schema: 2,
           tables: [
             { name: "collection_members", columns: ["collection_id", "user_id", "access"], rows: 1 },
-            ...manifest.tables.filter((t: { name: string }) => t.name !== "workspace_members").map((t: { name: string; columns: Array<string> }) =>
-              t.name === "collections" ? { ...t, columns: [...t.columns.filter((c) => c !== "owner_id"), "team_access"] }
-                : t.name === "invites" ? { ...t, columns: [...t.columns.filter((c) => c !== "workspace_id"), "collection_id"] } : t)
+            ...manifest.tables.filter((t: { name: string }) => !t.name.startsWith("workspace")).map((t: { name: string; columns: Array<string> }) =>
+              t.name === "collections" ? { ...t, columns: [...t.columns.filter((c) => c !== "workspace_id"), "team_access"] }
+                : t.name === "invites" ? { ...t, columns: [...t.columns.filter((c) => c !== "workspace_id"), "collection_id"] }
+                : t.name === "libraries" ? { ...t, columns: [...t.columns.filter((c) => c !== "workspace_id"), "shared"] } : t)
           ]
         }))
       }
@@ -178,10 +177,13 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       assert.isTrue(answer.ok, yield* Effect.promise(() => answer.text()))
       yield* storage.remove(key)
 
-      const owners = yield* sql<{ ownerId: string }>`SELECT owner_id FROM collections WHERE id = ${team}`
-      assert.strictEqual(owners[0]?.ownerId, a.user.id)
+      const owners = yield* sql<{ workspaceId: string }>`SELECT workspace_id FROM collections WHERE id = ${team}`
+      assert.strictEqual(owners[0]?.workspaceId, a.user.id)
       const seen = yield* b.as(drawings.get(made.id))
-      assert.deepInclude(seen, { title: "Commun", access: "comment", workspace: null })
+      assert.deepInclude(seen, { title: "Commun", access: "comment", workspaceAccess: null })
+      const summaries = yield* sql<{ summary: string }>`SELECT DISTINCT summary FROM versions WHERE drawing_id = ${made.id}`
+      assert.deepStrictEqual(summaries.map((v) => v.summary), ["1 added, 2 changed, 3 deleted"])
+      assert.strictEqual((yield* sql`SELECT 1 FROM collections WHERE name = 'Brouillons'`).length, 0)
       // The database is the same as before: the next backup and the next restore work.
       const next = yield* backups.create
       assert.isTrue((yield* a.call("/instance/restore", "POST", { key: next.key })).ok)
@@ -189,6 +191,52 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Backup", (it) => {
       const left = yield* sql`SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND column_name IN ('team_access')
         UNION ALL SELECT 1 FROM information_schema.tables WHERE table_name = 'collection_members'`
       assert.lengthOf(left, 0)
+    }))
+
+  it.effect("takes a backup made when every workspace was a person", () =>
+    Effect.gen(function*() {
+      const sql = yield* PgClient.PgClient
+      const backups = yield* Backups
+      const storage = yield* Storage
+      const drawings = yield* Drawings
+      const a = yield* person("Hôte")
+      const b = yield* person("Invitée", "member")
+      yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access) VALUES (${a.user.id}, ${b.user.id}, 'edit')`
+      const made = yield* a.as(drawings.create({ title: "Chez moi" }))
+      yield* sql`INSERT INTO libraries (id, owner_id, name, workspace_id) VALUES (${crypto.randomUUID()}, ${a.user.id}, 'Formes', ${a.user.id})`
+      const whole = unzipSync(yield* backups.read((yield* backups.create).key))
+      const manifest = JSON.parse(new TextDecoder().decode(whole["manifest.json"]))
+      const { "tables/workspaces.jsonl": _, ...rest } = whole
+      type Row = Record<string, unknown>
+      const rows = (name: string): Array<Row> => new TextDecoder().decode(whole[`tables/${name}.jsonl`]).split("\n").filter((l) => l !== "").map((l) => JSON.parse(l))
+      const lines = (all: ReadonlyArray<object>) => strToU8(all.map((r) => `${JSON.stringify(r)}\n`).join(""))
+      const owned = ({ workspace_id, ...r }: Row) => ({ ...r, owner_id: workspace_id })
+      const guests = rows("workspace_members").filter((m) => m["workspace_id"] !== m["user_id"])
+      const old = {
+        ...rest,
+        "tables/collections.jsonl": lines(rows("collections").map(owned)),
+        "tables/workspace_members.jsonl": lines(guests.map(owned)),
+        "tables/libraries.jsonl": lines(rows("libraries").map(({ workspace_id, ...l }) => ({ ...l, shared: workspace_id !== null }))),
+        "manifest.json": strToU8(JSON.stringify({
+          ...manifest,
+          schema: 4,
+          tables: manifest.tables.filter((t: { name: string }) => t.name !== "workspaces").map((t: { name: string; columns: Array<string>; rows: number }) => ({
+            ...t,
+            rows: t.name === "workspace_members" ? guests.length : t.rows,
+            columns: t.columns.map((c) =>
+              c !== "workspace_id" || t.name === "invites" ? c : t.name === "libraries" ? "shared" : "owner_id")
+          }))
+        }))
+      }
+      const key = "backups/2020-01-03T00-00-00-000Z.zip"
+      yield* storage.put(key, zipSync(old), "application/zip")
+      const answer = yield* a.call("/instance/restore", "POST", { key })
+      assert.isTrue(answer.ok, yield* Effect.promise(() => answer.text()))
+      yield* storage.remove(key)
+      assert.deepInclude(yield* a.as(drawings.get(made.id)), { access: "manage", workspaceAccess: "manage" })
+      assert.deepInclude(yield* b.as(drawings.get(made.id)), { access: "edit", workspaceAccess: "edit" })
+      const shapes = yield* sql<{ workspaceId: string }>`SELECT workspace_id FROM libraries WHERE name = 'Formes'`
+      assert.deepStrictEqual(shapes.map((l) => l.workspaceId), [a.user.id])
     }))
 
   it.effect("touches nothing when the archive is not whole", () =>

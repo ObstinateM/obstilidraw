@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router"
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react"
-import { allows, type Collection, type Person as Someone } from "../shared/Domain.ts"
+import { allows, type Collection, type Workspace } from "../shared/Domain.ts"
 import { raw } from "./api.ts"
 import { LANGUAGES, named, otherLang, plural, setLang, t } from "./i18n.ts"
 import { Icon, type IconName, Mark } from "./icons.tsx"
@@ -10,8 +10,8 @@ import { useMoveDrawing } from "./pages/actions.tsx"
 import { DRAWING_TYPE } from "./pages/DrawingCard.tsx"
 import { isWaiting, ROLES, useLocalDrawings } from "./pages/parts.tsx"
 import { SearchBox } from "./pages/SearchBox.tsx"
-import { NewCollection, WorkspaceDialog } from "./pages/Workspace.tsx"
-import { collections, drawings, presence, useMe, useOnline } from "./queries.ts"
+import { NewCollection, NewWorkspace, WorkspaceDialog } from "./pages/Workspace.tsx"
+import { collections, drawings, presence, useMe, useOnline, workspaces } from "./queries.ts"
 import { setTheme, useTheme } from "./theme.ts"
 import { Ask, Avatar, Avatars, Button, HoverCard, Menu, PersonLine, tip, useSay } from "./ui.tsx"
 import "./pages/pages.css"
@@ -49,11 +49,10 @@ const CollectionLink = ({ collection }: { readonly collection: Collection }) => 
   )
 }
 
-/** The collections of one person, with who else can open them. */
-const Workspace = ({ children, edits, owner, title }: {
-  readonly owner: Someone
+/** The collections of one workspace, with who else can open them. */
+const Group = ({ children, title, workspace }: {
+  readonly workspace: Pick<Workspace, "id" | "name" | "personal" | "access">
   readonly title: string
-  readonly edits: boolean
   readonly children: ReactNode
 }) => {
   const navigate = useNavigate()
@@ -64,11 +63,13 @@ const Workspace = ({ children, edits, owner, title }: {
       <div className="nav-title">
         <span className="grow clip">{title}</span>
         <Button kind="ghost" icon="people" aria-label={t("People: {name}", { name: title })} onClick={() => setDialog("people")} />
-        {edits && <Button kind="ghost" icon="plus" aria-label={t("New collection: {name}", { name: title })} onClick={() => setDialog("new")} />}
+        {allows(workspace.access, "edit") && (
+          <Button kind="ghost" icon="plus" aria-label={t("New collection: {name}", { name: title })} onClick={() => setDialog("new")} />
+        )}
       </div>
       {children}
-      {dialog === "people" && <WorkspaceDialog owner={owner} onClose={close} />}
-      {dialog === "new" && <NewCollection owner={owner} onClose={close} onMade={(made) => navigate({ to: "/c/$id", params: { id: made.id } })} />}
+      {dialog === "people" && <WorkspaceDialog workspace={workspace} onClose={close} />}
+      {dialog === "new" && <NewCollection workspace={workspace} onClose={close} onMade={(made) => navigate({ to: "/c/$id", params: { id: made.id } })} />}
     </nav>
   )
 }
@@ -76,22 +77,24 @@ const Workspace = ({ children, edits, owner, title }: {
 const Workspaces = () => {
   const { user } = useMe()
   const mine = useQuery(collections)
-  const shared = (useQuery(drawings).data ?? []).filter((d) => d.workspace === null).length
-  const all = mine.data ?? []
-  const others = Array.from(new Map(all.filter((c) => c.owner.id !== user.id).map((c) => [c.owner.id, c])).values())
-  const links = (owner: string) => all.filter((c) => c.owner.id === owner).map((c) => <CollectionLink key={c.id} collection={c} />)
+  const others = (useQuery(workspaces).data ?? []).filter((w) => w.id !== user.id)
+  const shared = (useQuery(drawings).data ?? []).filter((d) => d.workspaceAccess === null).length
+  const [creating, setCreating] = useState(false)
+  // Right after making one, the next thing to do is to invite people.
+  const [made, setMade] = useState<string | null>(null)
+  const fresh = others.find((w) => w.id === made)
+  const links = (id: string) => (mine.data ?? []).filter((c) => c.workspace.id === id).map((c) => <CollectionLink key={c.id} collection={c} />)
   return (
     <>
-    <Workspace owner={user} title={t("My workspace")} edits>
+    <Group workspace={{ id: user.id, name: user.name, personal: true, access: "manage" }} title={t("My workspace")}>
       {links(user.id)}
       {mine.isPending && ["w1", "w2", "w3"].map((k) => <span key={k} className="nav-link bones" aria-hidden="true"><span className="bone line-1" /></span>)}
       {mine.data === undefined && mine.isError && (
         <Button icon="redo" onClick={() => void mine.refetch()}>{t("Try again")}</Button>
       )}
-    </Workspace>
-    {others.map((c) => (
-      <Workspace key={c.owner.id} owner={c.owner} title={c.owner.name} edits={allows(c.access, "edit")}>{links(c.owner.id)}</Workspace>
-    ))}
+    </Group>
+    {others.map((w) => <Group key={w.id} workspace={w} title={w.name}>{links(w.id)}</Group>)}
+    <Button kind="ghost" icon="plus" className="nav-new" onClick={() => setCreating(true)}>{t("New workspace")}</Button>
     {shared > 0 && (
       <nav aria-label={t("Shared with me")}>
         <Link to="/shared" className="nav-link">
@@ -101,6 +104,8 @@ const Workspaces = () => {
         </Link>
       </nav>
     )}
+    {creating && <NewWorkspace onClose={() => setCreating(false)} onMade={setMade} />}
+    {fresh !== undefined && <WorkspaceDialog workspace={fresh} onClose={() => setMade(null)} />}
     </>
   )
 }

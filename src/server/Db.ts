@@ -6,8 +6,8 @@ import { AppConfig } from "./Config.ts"
 const camel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
 
-/** The words the server stored in French until version 0.3. Backups made then still hold them. */
-export const oldWords = Effect.gen(function*() {
+/** The words the server stored in French until version 0.3. */
+const oldWords = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
   yield* sql`UPDATE collections SET name = 'Drafts' WHERE personal_of IS NOT NULL AND name = 'Brouillons'`
   yield* sql`UPDATE versions SET summary = regexp_replace(regexp_replace(regexp_replace(
@@ -16,37 +16,16 @@ export const oldWords = Effect.gen(function*() {
     WHERE summary ~ '^(création|aucun changement visible|[0-9]+ (ajouté|modifié|supprimé)s?(, |$))'`
 })
 
-/** What the fourth migration takes away. A backup made before it still names them. */
-export const WORKSPACES = 4
-export const REMOVED: Readonly<Record<string, ReadonlyArray<string>>> = {
-  collections: ["team_access"],
-  invites: ["collection_id"],
-  collection_members: ["collection_id", "user_id", "access"]
-}
-
-/** Puts back what the fourth migration takes away, to receive a backup made before it. `toWorkspaces` comes next. */
-export const beforeWorkspaces = Effect.gen(function*() {
-  const sql = yield* SqlClient.SqlClient
-  yield* sql`ALTER TABLE users DROP CONSTRAINT users_role_check`
-  yield* sql`ALTER TABLE collections ALTER COLUMN owner_id DROP NOT NULL, ADD COLUMN team_access text`
-  yield* sql`ALTER TABLE invites ADD COLUMN collection_id uuid`
-  yield* sql`CREATE TABLE collection_members (
-    collection_id uuid NOT NULL REFERENCES collections ON DELETE CASCADE,
-    user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
-    access text NOT NULL,
-    PRIMARY KEY (collection_id, user_id)
-  )`
-})
-
 /**
  * From one team sharing collections to one workspace for each person. A
- * collection goes to whoever created it, if they still managed it. The people it was open to keep each of
- * its drawings, with the rights they had, and never receive the whole workspace:
- * that would show them drawings that were not theirs to see.
+ * collection goes to whoever created it, if they still managed it. The people it
+ * was open to keep each of its drawings, with the rights they had, and never
+ * receive the whole workspace: that would show them drawings that were not
+ * theirs to see.
  */
-export const toWorkspaces = Effect.gen(function*() {
+const toWorkspaces = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
-  yield* sql`CREATE TABLE IF NOT EXISTS workspace_members (
+  yield* sql`CREATE TABLE workspace_members (
     owner_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
     access text NOT NULL CHECK (access IN ('read', 'comment', 'edit')),
@@ -54,9 +33,9 @@ export const toWorkspaces = Effect.gen(function*() {
     PRIMARY KEY (owner_id, user_id),
     CHECK (owner_id <> user_id)
   )`
-  yield* sql`CREATE INDEX IF NOT EXISTS workspace_members_user ON workspace_members (user_id)`
-  yield* sql`CREATE INDEX IF NOT EXISTS drawing_members_user ON drawing_members (user_id)`
-  yield* sql`ALTER TABLE collections ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES users ON DELETE CASCADE`
+  yield* sql`CREATE INDEX workspace_members_user ON workspace_members (user_id)`
+  yield* sql`CREATE INDEX drawing_members_user ON drawing_members (user_id)`
+  yield* sql`ALTER TABLE collections ADD COLUMN owner_id uuid REFERENCES users ON DELETE CASCADE`
   yield* sql`UPDATE collections c SET owner_id = coalesce(
     personal_of,
     (SELECT u.id FROM users u WHERE u.id = c.created_by AND NOT u.disabled AND (u.role = 'admin'
@@ -64,7 +43,7 @@ export const toWorkspaces = Effect.gen(function*() {
     (SELECT u.id FROM collection_members m JOIN users u ON u.id = m.user_id
       WHERE m.collection_id = c.id AND m.access = 'manage' AND NOT u.disabled ORDER BY u.created_at LIMIT 1),
     (SELECT id FROM users ORDER BY disabled, role <> 'admin', created_at LIMIT 1))`
-  yield* sql`CREATE INDEX IF NOT EXISTS collections_owner ON collections (owner_id)`
+  yield* sql`CREATE INDEX collections_owner ON collections (owner_id)`
 
   // Readers of the instance could only comment, whatever else was written.
   yield* sql`UPDATE drawing_members m SET access = 'comment' FROM users u
@@ -83,16 +62,52 @@ export const toWorkspaces = Effect.gen(function*() {
         > array_position(ARRAY['read', 'comment', 'edit', 'manage'], drawing_members.access)
       THEN excluded.access ELSE drawing_members.access END`
 
-  yield* sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check`
+  yield* sql`ALTER TABLE users DROP CONSTRAINT users_role_check`
   yield* sql`UPDATE users SET role = 'member' WHERE role IN ('edit', 'read')`
   yield* sql`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'member'))`
-  yield* sql`ALTER TABLE invites ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES users ON DELETE CASCADE, DROP COLUMN collection_id`
+  yield* sql`ALTER TABLE invites ADD COLUMN workspace_id uuid REFERENCES users ON DELETE CASCADE, DROP COLUMN collection_id`
   yield* sql`UPDATE invites SET role = 'member' WHERE role IN ('edit', 'read')`
   yield* sql`DROP TABLE collection_members`
   yield* sql`ALTER TABLE collections ALTER COLUMN owner_id SET NOT NULL, DROP COLUMN team_access`
 })
 
-const migrations = PgMigrator.fromRecord({
+/**
+ * Workspaces stop being people: some have a name and are shared by those who work
+ * there. The personal ones keep the id of their owner, who is now one of their
+ * members like the others, with the right to manage.
+ */
+const sharedWorkspaces = Effect.gen(function*() {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`CREATE TABLE workspaces (
+    id uuid PRIMARY KEY,
+    name text,
+    personal_of uuid UNIQUE REFERENCES users ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (personal_of = id),
+    CHECK ((name IS NULL) = (personal_of IS NOT NULL))
+  )`
+  yield* sql`INSERT INTO workspaces (id, personal_of, created_at) SELECT id, id, created_at FROM users`
+
+  yield* sql`ALTER TABLE workspace_members DROP CONSTRAINT workspace_members_owner_id_fkey,
+    DROP CONSTRAINT workspace_members_access_check, DROP CONSTRAINT workspace_members_check`
+  yield* sql`ALTER TABLE workspace_members RENAME COLUMN owner_id TO workspace_id`
+  yield* sql`ALTER TABLE workspace_members ADD FOREIGN KEY (workspace_id) REFERENCES workspaces ON DELETE CASCADE,
+    ADD CHECK (access IN ('read', 'comment', 'edit', 'manage'))`
+  yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access, created_at) SELECT id, id, 'manage', created_at FROM users`
+
+  yield* sql`ALTER TABLE collections DROP CONSTRAINT collections_owner_id_fkey`
+  yield* sql`ALTER TABLE collections RENAME COLUMN owner_id TO workspace_id`
+  yield* sql`ALTER TABLE collections ADD FOREIGN KEY (workspace_id) REFERENCES workspaces ON DELETE CASCADE`
+  yield* sql`ALTER INDEX collections_owner RENAME TO collections_workspace`
+  yield* sql`ALTER TABLE invites DROP CONSTRAINT invites_workspace_id_fkey`
+  yield* sql`ALTER TABLE invites ADD FOREIGN KEY (workspace_id) REFERENCES workspaces ON DELETE CASCADE`
+
+  yield* sql`ALTER TABLE libraries ADD COLUMN workspace_id uuid REFERENCES workspaces ON DELETE SET NULL`
+  yield* sql`UPDATE libraries SET workspace_id = owner_id WHERE shared`
+  yield* sql`ALTER TABLE libraries DROP COLUMN shared`
+})
+
+const steps = {
   "0001_initial": Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     yield* sql`CREATE EXTENSION IF NOT EXISTS pg_trgm`
@@ -272,8 +287,16 @@ const migrations = PgMigrator.fromRecord({
     yield* sql`ALTER TABLE users ADD COLUMN password_hash text, ADD COLUMN reset_hash text UNIQUE, ADD COLUMN reset_expires_at timestamptz`
   }),
   "0003_english": oldWords,
-  "0004_workspaces": toWorkspaces
-})
+  "0004_workspaces": toWorkspaces,
+  "0005_shared_workspaces": sharedWorkspaces
+}
+
+/** Runs the migrations after `from`, up to `to`. A backup made by an earlier version goes through the ones it missed. */
+export const migrate = (from: number, to: number) =>
+  Effect.forEach(Object.entries(steps), ([name, step]) => {
+    const n = Number.parseInt(name, 10)
+    return n > from && n <= to ? step : Effect.void
+  }, { discard: true })
 
 const Client = Layer.unwrap(Effect.gen(function*() {
   const config = yield* AppConfig
@@ -288,4 +311,4 @@ const Client = Layer.unwrap(Effect.gen(function*() {
 }))
 
 /** A connected, fully migrated database. */
-export const DbLayer = PgMigrator.layer({ loader: migrations }).pipe(Layer.provideMerge(Client))
+export const DbLayer = PgMigrator.layer({ loader: PgMigrator.fromRecord(steps) }).pipe(Layer.provideMerge(Client))

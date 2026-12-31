@@ -66,7 +66,7 @@ export const useMoveDrawing = () => {
       run(api.drawings.update({ params: { id }, payload: { collectionId: to.id } })),
     LISTS,
     (moved, { to }) => say(t("{title} is now in {place}", { title: titleOf(moved), place: named(to.name) })),
-    { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access, workspace: to.access, owner: to.owner }) }
+    { now: ({ id, to }) => editLists(id, { collectionId: to.id, collectionName: to.name, access: to.access, workspaceAccess: to.access, workspace: to.workspace }) }
   )
 }
 
@@ -75,7 +75,7 @@ export const useNewDrawing = () => {
   const { user } = useMe()
   const navigate = useNavigate()
   return useChange(async (input: {
-    readonly in: Pick<Collection, "id" | "name" | "access" | "owner">
+    readonly in: Pick<Collection, "id" | "name" | "access" | "workspace">
     readonly title?: string
     readonly elements?: ReadonlyArray<Element>
   }) => {
@@ -94,8 +94,8 @@ export const useNewDrawing = () => {
           title,
           collectionId: collection.id,
           collectionName: collection.name,
-          owner: collection.owner,
-          workspace: collection.access,
+          workspace: collection.workspace,
+          workspaceAccess: collection.access,
           access: collection.access,
           rev: 0,
           createdAt: now,

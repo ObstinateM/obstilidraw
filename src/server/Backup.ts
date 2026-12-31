@@ -6,7 +6,7 @@ import type { Backup, BackupEvery, User } from "../shared/Domain.ts"
 import { says } from "../shared/messages.ts"
 import { makeZip, openZip, readEntry, type ZipError } from "./Archive.ts"
 import { AppConfig } from "./Config.ts"
-import { beforeWorkspaces, DbLayer, oldWords, REMOVED, toWorkspaces, WORKSPACES } from "./Db.ts"
+import { DbLayer, migrate } from "./Db.ts"
 import { Rooms } from "./Rooms.ts"
 import { Settings } from "./Settings.ts"
 import { Storage, type StorageError } from "./Storage.ts"
@@ -191,6 +191,14 @@ export class Backups extends Context.Service<Backups, {
         return yield* storage.get(key).pipe(Effect.mapError(upstream("The backup could not be read: {why}")))
       })
 
+      const newer = new Invalid({ message: says("This backup comes from a newer version of Obstilidraw") })
+      /** The tables of a backup, each one after those it refers to, if the database has them all. */
+      const inOrderOf = Effect.fnUntraced(function*<T extends { readonly name: string; readonly columns: ReadonlyArray<string> }>(saved: ReadonlyArray<T>) {
+        const here = yield* tables
+        if (saved.some((t) => !t.columns.every((c) => here.find((h) => h.name === t.name)?.columns.includes(c) === true))) return yield* newer
+        return here.flatMap((h) => saved.filter((t) => t.name === h.name))
+      })
+
       /** Reads the whole archive once and checks it, before anything is replaced. */
       const verify = Effect.fnUntraced(function*(bytes: Uint8Array) {
         const wrong = (message: string) => new Invalid({ message })
@@ -210,12 +218,10 @@ export class Backups extends Context.Service<Backups, {
             )
           )
         )
-        const current = new Map((yield* tables).map((t) => [t.name, t.columns]))
-        const old = manifest.schema < WORKSPACES
-        const known = (table: string) => [...(current.get(table) ?? []), ...(old ? REMOVED[table] ?? [] : [])]
-        const strange = manifest.schema > (yield* schemaNumber) ||
-          manifest.tables.some((t) => known(t.name).length === 0 || t.columns.some((c) => !known(t.name).includes(c)))
-        if (strange) return yield* wrong(says("This backup comes from a newer version of Obstilidraw"))
+        const current = yield* schemaNumber
+        if (manifest.schema > current) return yield* newer
+        // The tables of an older version are only there once `restore` has made them again.
+        if (manifest.schema === current) yield* inOrderOf(manifest.tables)
         if (!["settings", "users", "collections", "drawings"].every((name) => manifest.tables.some((t) => t.name === name))) {
           return yield* wrong(says("Incomplete backup: some tables are missing"))
         }
@@ -231,9 +237,7 @@ export class Backups extends Context.Service<Backups, {
           if ((yield* load(f.key)).length !== f.size) return yield* wrong(says("Incomplete backup: {name} is damaged", { name: f.key }))
           yield* Effect.yieldNow
         }
-        // A table that no longer exists refers to the others, and none refers to it.
-        const order = [...current.keys(), ...Object.keys(REMOVED).filter((name) => !current.has(name))]
-        return { load, old, files: manifest.files, tables: manifest.tables.toSorted((a, b) => order.indexOf(a.name) - order.indexOf(b.name)) }
+        return { load, old: manifest.schema < current ? manifest.schema : null, files: manifest.files, tables: manifest.tables }
       })
 
       const fill = Effect.fnUntraced(function*(table: string, columns: ReadonlyArray<string>, data: Uint8Array) {
@@ -267,7 +271,9 @@ export class Backups extends Context.Service<Backups, {
             subject = CASE WHEN EXISTS (SELECT 1 FROM users o WHERE o.subject = ${me["subject"]} AND o.id <> ${id}) THEN subject
               ELSE coalesce(${me["subject"]}, subject) END WHERE id = ${id}`
         }
-        yield* sql`INSERT INTO collections (id, name, personal_of, owner_id, created_by)
+        yield* sql`INSERT INTO workspaces (id, personal_of) VALUES (${id}, ${id}) ON CONFLICT DO NOTHING`
+        yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access) VALUES (${id}, ${id}, 'manage') ON CONFLICT DO NOTHING`
+        yield* sql`INSERT INTO collections (id, name, personal_of, workspace_id, created_by)
           VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id}, ${id}) ON CONFLICT (personal_of) DO NOTHING`
         for (const s of sessions) {
           yield* sql`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (${s.tokenHash}, ${id}, ${s.expiresAt}::timestamptz)`
@@ -292,13 +298,13 @@ export class Backups extends Context.Service<Backups, {
           const me = yield* sql<Record<string, unknown>>`SELECT id, subject, email, name, color, password_hash FROM users WHERE id = ${admin.id}`
           const sessions = yield* sql<{ tokenHash: string; expiresAt: string }>`
             SELECT token_hash, expires_at::text AS expires_at FROM sessions WHERE user_id = ${admin.id}`
-          const all = yield* tables
-          yield* sql`TRUNCATE ${sql.literal([...all.map((t) => t.name), "sessions"].map((n) => `"${n}"`).join(", "))}`
-          const here = Effect.provideService(SqlClient.SqlClient, sql)
-          if (backup.old) yield* here(beforeWorkspaces)
-          for (const t of backup.tables) yield* fill(t.name, t.columns, yield* backup.load(`tables/${t.name}.jsonl`))
-          yield* here(oldWords)
-          if (backup.old) yield* here(toWorkspaces)
+          const all = sql.literal([...(yield* tables).map((t) => t.name), "sessions"].map((n) => `"${n}"`).join(", "))
+          const upTo = (from: number, to: number) => Effect.provideService(migrate(from, to), SqlClient.SqlClient, sql)
+          // An older backup goes into the tables of its time, then through the migrations made since.
+          if (backup.old === null) yield* sql`TRUNCATE ${all}`
+          else yield* Effect.andThen(sql`DROP TABLE ${all}`, upTo(0, backup.old))
+          for (const t of yield* inOrderOf(backup.tables)) yield* fill(t.name, t.columns, yield* backup.load(`tables/${t.name}.jsonl`))
+          if (backup.old !== null) yield* upTo(backup.old, Infinity)
           yield* sql`INSERT INTO settings (key, value) VALUES ('secret', ${sql.json(settings.secret)}) ON CONFLICT DO NOTHING`
           if (me[0] !== undefined) yield* readmit(me[0], sessions)
         })).pipe(Effect.catchTag("SqlError", (e) => Effect.andThen(Effect.logError("The restore was rolled back", e), Effect.fail(failed(e)))))

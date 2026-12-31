@@ -297,11 +297,11 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
             SELECT elements, app_state FROM drawings WHERE id = ${d.id}`.pipe(Effect.orDie)
           const row = rows[0]
           if (row === undefined) continue
-          const shared = d.owner.id !== user.id
+          const shared = d.workspaceAccess === null
           const key = shared ? "" : d.collectionId
           let folder = folders.get(key)
           if (folder === undefined) {
-            folder = { path: folderName(shared ? says("Shared with me") : d.collectionName), fileName: uniqueNames() }
+            folder = { path: folderName(shared ? says("Shared with me") : d.workspace.id === user.id ? d.collectionName : `${d.workspace.name} - ${d.collectionName}`), fileName: uniqueNames() }
             folders.set(key, folder)
           }
           const elements = alive(row.elements)
@@ -317,8 +317,8 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
   const importer = Effect.fnUntraced(function*(root: string | undefined) {
     const user = yield* requireUser("write")
     // Folders become collections of the workspace the import goes to.
-    const target = root === undefined ? [] : yield* sql<{ ownerId: string }>`SELECT owner_id FROM collections WHERE id = ${root}`.pipe(Effect.orDie)
-    const ownerId = target[0]?.ownerId ?? user.id
+    const target = root === undefined ? [] : yield* sql<{ workspaceId: string }>`SELECT workspace_id FROM collections WHERE id = ${root}`.pipe(Effect.orDie)
+    const workspaceId = target[0]?.workspaceId ?? user.id
     const done = { drawings: 0, libraries: 0, collections: 0, skipped: [] as Array<{ name: string; reason: string }> }
     const homes = new Map<string, string | undefined>([["", root]])
 
@@ -327,7 +327,7 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
       if (homes.has(folder)) return homes.get(folder)
       const name = folder.slice(0, 200).trim() || "Untitled"
       const same = yield* sql<{ id: string }>`SELECT id FROM collections WHERE name = ${name}
-        AND owner_id = ${ownerId} ORDER BY personal_of IS NULL, created_at`.pipe(Effect.orDie)
+        AND workspace_id = ${workspaceId} ORDER BY personal_of IS NULL, created_at`.pipe(Effect.orDie)
       let id = root
       let found = false
       for (const candidate of same) {
@@ -336,9 +336,9 @@ export const ArchiveRoutes = HttpRouter.addAll(Effect.gen(function*() {
         found = true
         break
       }
-      if (!found && Option.isSome(yield* Effect.option(access.workspace(ownerId, "edit")))) {
+      if (!found && Option.isSome(yield* Effect.option(access.workspace(workspaceId, "edit")))) {
         const made = crypto.randomUUID()
-        yield* sql`INSERT INTO collections (id, name, owner_id, created_by) VALUES (${made}, ${name}, ${ownerId}, ${user.id})`.pipe(Effect.orDie)
+        yield* sql`INSERT INTO collections (id, name, workspace_id, created_by) VALUES (${made}, ${name}, ${workspaceId}, ${user.id})`.pipe(Effect.orDie)
         done.collections++
         id = made
       }

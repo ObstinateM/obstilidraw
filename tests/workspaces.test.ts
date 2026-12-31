@@ -34,7 +34,7 @@ afterAll(() => server?.end())
 describe("a workspace for each person", () => {
   it("starts closed, to the admin too", async () => {
     const plan = await ok(bob.call("POST", "/collections", { name: "Plans" }))
-    assert.deepInclude(plan, { name: "Plans", personal: false, access: "manage", members: 0 })
+    assert.deepInclude(plan, { name: "Plans", personal: false, access: "manage", members: 1 })
     const id = await make(bob, "Cuisine", { collectionId: plan.id })
     for (const b of [alice, chloe]) {
       assert.strictEqual(await status(b.call("GET", `/drawings/${id}`)), 404)
@@ -53,8 +53,8 @@ describe("a workspace for each person", () => {
     assert.isNull((await ok(invite(bob, "bob", "Chloe@example.com", "comment"))).invite)
     assert.sameMembers(await titles(chloe), ["Cuisine", "Brouillon de Bob"])
     const seen = await ok(chloe.call("GET", `/drawings/${draft}`))
-    assert.deepInclude(seen, { access: "comment", workspace: "comment" })
-    assert.strictEqual(seen.owner.id, ids["bob"])
+    assert.deepInclude(seen, { access: "comment", workspaceAccess: "comment" })
+    assert.deepInclude(seen.workspace, { id: ids["bob"], personal: true })
     assert.strictEqual(await status(chloe.call("PATCH", `/drawings/${draft}`, { title: "Non" })), 403)
     assert.strictEqual(await status(chloe.call("DELETE", `/drawings/${draft}`)), 403)
     assert.deepStrictEqual(await names(chloe, "/people"), ["Bob", "Chloé"])
@@ -62,7 +62,7 @@ describe("a workspace for each person", () => {
     await ok(bob.call("PUT", `/workspaces/${ids["bob"]}/members/${ids["chloe"]}`, { access: "edit" }))
     await ok(chloe.call("PATCH", `/drawings/${draft}`, { title: "Repris par Chloé" }))
     const made = await ok(chloe.call("POST", "/collections", { name: "Idées", workspaceId: ids["bob"] }))
-    assert.strictEqual(made.owner.id, ids["bob"])
+    assert.strictEqual(made.workspace.id, ids["bob"])
     await make(chloe, "Terrasse", { collectionId: made.id })
     assert.include(await titles(bob), "Terrasse")
     // Alice, who runs the instance, still sees nothing.
@@ -112,7 +112,7 @@ describe("one drawing for somebody", () => {
     await ok(bob.call("POST", `/drawings/${id}/members`, { email: "chloe@example.com", access: "edit" }))
     assert.deepStrictEqual(await titles(chloe), ["Façade"])
     const [seen] = await ok(chloe.call("GET", "/drawings"))
-    assert.deepInclude(seen, { access: "edit", workspace: null })
+    assert.deepInclude(seen, { access: "edit", workspaceAccess: null })
     assert.lengthOf(await ok(chloe.call("GET", "/collections")), 1)
     // Editing is not owning: it cannot be thrown away from here.
     assert.strictEqual(await status(chloe.call("DELETE", `/drawings/${id}`)), 403)
@@ -158,10 +158,92 @@ describe("people without an account", () => {
   })
 })
 
+describe("a workspace made to be shared", () => {
+  const at = (id: string, path = "") => `/workspaces/${id}${path}`
+  let id: string
+  let first: string
+
+  it("has a name, a first collection, and nothing of the one who made it", async () => {
+    const made = await ok(bob.call("POST", "/workspaces", { name: "Atelier" }))
+    assert.deepInclude(made, { name: "Atelier", personal: false, access: "manage", members: 1 })
+    id = made.id
+    const inside = ((await ok(bob.call("GET", "/collections"))) as Array<{ id: string; name: string; workspace: { id: string } }>).filter((c) => c.workspace.id === id)
+    assert.deepStrictEqual(inside.map((c) => c.name), ["General"])
+    first = inside[0]!.id
+    assert.strictEqual(await status(alice.call("GET", at(id, "/members"))), 404)
+    await ok(bob.call("POST", at(id, "/members"), { email: "chloe@example.com", access: "edit" }))
+    await make(bob, "Établi", { collectionId: first })
+    assert.include(await titles(chloe), "Établi")
+    assert.notInclude(await titles(chloe), "Cuisine")
+    assert.deepStrictEqual(((await ok(chloe.call("GET", "/workspaces"))) as Array<{ id: string }>).map((w) => w.id), [ids["chloe"], id])
+  })
+
+  it("may be managed by several people, and always by one", async () => {
+    assert.strictEqual(await status(chloe.call("PATCH", at(id), { name: "Non" })), 403)
+    assert.strictEqual(await status(chloe.call("PUT", at(id, `/members/${ids["chloe"]}`), { access: "manage" })), 403)
+    assert.strictEqual(await status(bob.call("DELETE", at(id, `/members/${ids["bob"]}`))), 422)
+    assert.strictEqual(await status(bob.call("PUT", at(id, `/members/${ids["bob"]}`), { access: "read" })), 422)
+    await ok(bob.call("PUT", at(id, `/members/${ids["chloe"]}`), { access: "manage" }))
+    await ok(chloe.call("PATCH", at(id), { name: "Grand atelier" }))
+    // Both see and hold what the other sent.
+    const sent = (await ok(bob.call("POST", at(id, "/members"), { email: "emma@example.com", access: "read" }))).invite
+    assert.deepInclude(await ok(server.browser().call("GET", `/invitation/${sent.url.split("/").at(-1)}`)), { kind: "workspace", target: "Grand atelier" })
+    assert.strictEqual((await ok(chloe.call("GET", "/invites")))[0].id, sent.id)
+
+    // Two managers leaving together: one of them stays.
+    const left = await Promise.all([[bob, "bob"], [chloe, "chloe"]].map(([b, who]) => status((b as Browser).call("DELETE", at(id, `/members/${ids[who as string]}`)))))
+    assert.deepStrictEqual(left.toSorted(), [204, 422])
+    const [stays, gone, name] = left[0] === 422 ? [bob, chloe, "chloe"] as const : [chloe, bob, "bob"] as const
+    assert.strictEqual(await status(gone.call("GET", at(id, "/members"))), 404)
+    await ok(stays.call("POST", at(id, "/members"), { email: `${name}@example.com`, access: "edit" }))
+    await ok(stays.call("PUT", at(id, `/members/${ids["bob"]}`), { access: "manage" }))
+    await ok(bob.call("PUT", at(id, `/members/${ids["chloe"]}`), { access: "edit" }))
+  })
+
+  it("gives its drawings away only by the hand of who manages it", async () => {
+    const [mine, theirs] = [(await ok(bob.call("GET", "/me"))).personalCollectionId, (await ok(chloe.call("GET", "/me"))).personalCollectionId]
+    const drawing = await make(chloe, "Commun", { collectionId: first })
+    assert.strictEqual(await status(chloe.call("PATCH", `/drawings/${drawing}`, { collectionId: theirs })), 403)
+    await ok(bob.call("PATCH", `/drawings/${drawing}`, { collectionId: mine }))
+    assert.notInclude(await titles(chloe), "Commun")
+  })
+
+  it("shares shapes, which leave with their owner", async () => {
+    const shapes = (await ok(chloe.call("POST", "/libraries", { name: "Outils", items: [] }))).id
+    const seen = async () => ((await ok(bob.call("GET", "/libraries"))) as Array<{ id: string; access: string }>).find((l) => l.id === shapes)?.access
+    assert.isUndefined(await seen())
+    assert.strictEqual(await status(chloe.call("PATCH", `/libraries/${shapes}`, { workspaceId: ids["alice"] })), 404)
+    await ok(chloe.call("PATCH", `/libraries/${shapes}`, { workspaceId: id }))
+    assert.strictEqual(await seen(), "edit")
+    assert.strictEqual(await status(bob.call("DELETE", `/libraries/${shapes}`)), 403)
+    await ok(chloe.call("DELETE", at(id, `/members/${ids["chloe"]}`)))
+    assert.isUndefined(await seen())
+    assert.isNull((await ok(chloe.call("GET", "/libraries")))[0].workspace)
+    await ok(chloe.call("DELETE", `/libraries/${shapes}`))
+  })
+
+  it("goes away once empty, and a personal one never does", async () => {
+    assert.strictEqual(await status(bob.call("DELETE", at(id))), 422)
+    for (const d of (await ok(bob.call("GET", `/drawings?collectionId=${first}`))) as Array<{ id: string }>) {
+      await ok(bob.call("DELETE", `/drawings/${d.id}`))
+      await ok(bob.call("DELETE", `/drawings/${d.id}/forever`))
+    }
+    await ok(bob.call("DELETE", at(id)))
+    assert.strictEqual(await status(bob.call("GET", at(id, "/members"))), 404)
+    const own = at(ids["bob"]!)
+    assert.strictEqual(await status(bob.call("DELETE", own)), 422)
+    assert.strictEqual(await status(bob.call("PATCH", own, { name: "Autre" })), 422)
+    assert.strictEqual(await status(bob.call("DELETE", `${own}/members/${ids["bob"]}`)), 422)
+    await ok(invite(bob, "bob", "chloe@example.com"))
+    assert.strictEqual(await status(bob.call("PUT", `${own}/members/${ids["chloe"]}`, { access: "manage" })), 422)
+    await ok(bob.call("DELETE", `${own}/members/${ids["chloe"]}`))
+  })
+})
+
 describe("shared shapes", () => {
-  it("are for the people of the workspace of their owner", async () => {
+  it("are for the people of the workspace they are shared with", async () => {
     const { id } = await ok(bob.call("POST", "/libraries", { name: "Meubles", items: [] }))
-    await ok(bob.call("PATCH", `/libraries/${id}`, { shared: true }))
+    await ok(bob.call("PATCH", `/libraries/${id}`, { workspaceId: ids["bob"] }))
     const item = { name: "Table", elements: [{ id: "a", type: "rectangle", version: 1, versionNonce: 1, isDeleted: false }] }
     assert.isEmpty(await ok(chloe.call("GET", "/libraries")))
     assert.strictEqual(await status(chloe.call("POST", `/libraries/${id}/items`, item)), 404)
@@ -199,22 +281,23 @@ describe("the move from a team to workspaces", () => {
         UPDATE users SET role = 'edit' WHERE id = '${id["bob"]}';
         UPDATE users SET role = 'read' WHERE id = '${id["chloe"]}';
         ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'edit', 'read'));
-        ALTER TABLE collections DROP COLUMN owner_id, ADD COLUMN team_access text CHECK (team_access IN ('read', 'edit'));
+        ALTER TABLE collections DROP COLUMN workspace_id, ADD COLUMN team_access text CHECK (team_access IN ('read', 'edit'));
         CREATE TABLE collection_members (
           collection_id uuid NOT NULL REFERENCES collections ON DELETE CASCADE,
           user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
           access text NOT NULL CHECK (access IN ('read', 'edit', 'manage')),
           PRIMARY KEY (collection_id, user_id));
-        DROP TABLE workspace_members;
         DROP INDEX drawing_members_user;
         ALTER TABLE invites DROP COLUMN workspace_id, ADD COLUMN collection_id uuid REFERENCES collections ON DELETE CASCADE;
+        ALTER TABLE libraries DROP COLUMN workspace_id, ADD COLUMN shared boolean NOT NULL DEFAULT false;
+        DROP TABLE workspace_members, workspaces;
         UPDATE collections SET team_access = 'edit' WHERE id = '${open}';
         UPDATE collections SET created_by = '${id["bob"]}' WHERE id = '${bobs}';
         UPDATE collections SET created_by = '${id["chloe"]}' WHERE id = '${lost}';
         INSERT INTO collection_members VALUES ('${chosen}', '${id["bob"]}', 'manage'), ('${bobs}', '${id["bob"]}', 'manage');
         INSERT INTO invites (id, token_hash, email, role, collection_id, access, created_by, expires_at)
           VALUES ('${crypto.randomUUID()}', 'x', 'david@example.com', 'read', '${chosen}', 'read', '${id["alice"]}', now() + interval '1 day');
-        DELETE FROM effect_sql_migrations WHERE migration_id = 4`)
+        DELETE FROM effect_sql_migrations WHERE migration_id >= 4`)
       await old.restart()
 
       const rights = async (b: Browser) =>
@@ -222,7 +305,7 @@ describe("the move from a team to workspaces", () => {
       assert.deepStrictEqual(await rights(people.alice), { "Privé": "manage", "Plus pour Chloé": "manage", "Pour Bob": "manage", "Pour tous": "manage" })
       assert.deepStrictEqual(await rights(people.bob), { "Par Bob": "manage", "Pour Bob": "manage", "Pour tous": "edit" })
       assert.deepStrictEqual(await rights(people.chloe), { "Pour tous": "comment" })
-      assert.isTrue((await ok(people.chloe.call("GET", "/drawings"))).every((d: { workspace: unknown }) => d.workspace === null))
+      assert.isTrue((await ok(people.chloe.call("GET", "/drawings"))).every((d: { workspaceAccess: unknown }) => d.workspaceAccess === null))
       assert.strictEqual((await ok(people.chloe.call("GET", "/me"))).user.role, "member")
       assert.deepStrictEqual((await ok(people.bob.call("GET", "/collections"))).map((c: { name: string }) => c.name), ["Drafts", "De Bob"])
       // An invitation to a collection still opens an account, and only that.

@@ -318,8 +318,8 @@ layer(App, { timeout: 60_000, excludeTestServices: true })("Mcp", (it) => {
       const scoped = yield* connect("member", true, "own")
       const stranger = yield* connect("member", true)
       const team = crypto.randomUUID()
-      yield* sql`INSERT INTO collections (id, name, owner_id) VALUES (${team}, 'Commun', ${stranger.user.id})`
-      yield* sql`INSERT INTO workspace_members (owner_id, user_id, access) VALUES (${stranger.user.id}, ${reader.user.id}, 'edit'), (${stranger.user.id}, ${scoped.user.id}, 'edit')`
+      yield* sql`INSERT INTO collections (id, name, workspace_id) VALUES (${team}, 'Commun', ${stranger.user.id})`
+      yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access) VALUES (${stranger.user.id}, ${reader.user.id}, 'edit'), (${stranger.user.id}, ${scoped.user.id}, 'edit')`
       const mine = yield* reader.as(drawings.create({ title: "À lire" }))
       const shared = yield* reader.as(drawings.create({ title: "Commun", collectionId: team }))
 

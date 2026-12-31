@@ -8,6 +8,7 @@
 @keyframes draw-mark { from { stroke-dashoffset: 60; } }
 .nav nav { display: flex; flex-direction: column; gap: var(--s0); }
 .nav-title { display: flex; align-items: center; min-height: var(--control); padding-left: var(--s3); font-size: var(--text-2); font-weight: 600; color: var(--muted); }
+.nav .btn.nav-new { justify-content: flex-start; padding: 0 var(--s3); color: var(--muted); }
 .nav-link { display: flex; align-items: center; gap: var(--s2); min-height: var(--control); padding: 0 var(--s3); border-radius: var(--radius); color: var(--ink); text-decoration: none; font-weight: 500; transition: background-color var(--fast), color var(--fast), box-shadow var(--fast); }
 .nav-link .icon { transition: transform var(--normal) var(--ease); }
 .nav-link:hover { background: var(--mid); color: var(--ink); }

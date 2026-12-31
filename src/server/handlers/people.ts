@@ -47,7 +47,7 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
       yield* requireAdmin
       return yield* sql<User & { drawings: number }>`
         SELECT u.id, u.name, u.email, u.role, u.color, u.disabled, u.last_seen_at,
-          (SELECT count(*)::int FROM drawings d JOIN collections c ON c.id = d.collection_id WHERE c.owner_id = u.id AND d.deleted_at IS NULL) AS drawings
+          (SELECT count(*)::int FROM drawings d JOIN collections c ON c.id = d.collection_id WHERE c.workspace_id = u.id AND d.deleted_at IS NULL) AS drawings
         FROM users u ORDER BY u.disabled, lower(u.name)`
     }, Effect.catchTag("SqlError", Effect.die)),
     updateUser: Effect.fn(function*({ params, payload }) {

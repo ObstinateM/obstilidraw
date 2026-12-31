@@ -25,7 +25,7 @@ docker compose up -d
 
 Open <http://localhost:3000> and create your account. **The first account is the admin**, so do it right away if other people can reach the server.
 
-Everybody has their own workspace. Invite people to all of yours with the button next to My workspace, or to one drawing with its Share button: you get a link to send them, and they choose their own password.
+Everybody has their own workspace. Invite people to all of yours with the button next to My workspace, or to one drawing with its Share button: you get a link to send them, and they choose their own password. For work, a client or a club, New workspace makes a separate one, with its own name and its own people.
 
 **Opening it from another device?** Tell it the address people type, in a `.env` file next to `docker-compose.yml`, then run `docker compose up -d` again:
 
@@ -55,7 +55,8 @@ The interface is in English and in French. It follows the browser, and the menu 
 ### Organize
 
 - A workspace for each person, with collections, drafts and thumbnails. Nobody else sees it until they are invited, admins included.
-- Shape libraries, yours and the ones of the workspaces you are invited to, with `.excalidrawlib` import.
+- Shared workspaces for a company, a client or a club, as many as you like. Several people can manage one, so it outlives whoever made it.
+- Shape libraries, private or shared with one workspace, with `.excalidrawlib` import.
 - Search in titles, in the text inside drawings and in comments.
 - Trash kept for 30 days.
 - Import `.excalidraw` files or a whole `.zip`, export everything the same way. Nothing locks you in.
@@ -70,7 +71,7 @@ The interface is in English and in French. It follows the browser, and the menu 
 
 ### Share
 
-- Invite somebody to your whole workspace or to a single drawing, to view, comment or edit.
+- Invite somebody to a whole workspace or to a single drawing, to view, comment or edit.
 - Admins manage accounts, backups and settings, not the drawings of others.
 - Public links to read, comment or edit without an account, with an optional password and expiry date, and an embed for your own pages.
 

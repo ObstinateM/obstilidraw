@@ -6,6 +6,7 @@
 /** Names the server gives by itself, next to those people choose. */
 export const NAMES = {
   "Drafts": "Brouillons",
+  "General": "Général",
   "Shared with me": "Partagés avec moi",
   "An admin": "Un admin",
   "Deleted account": "Compte supprimé",
@@ -47,8 +48,11 @@ export const SERVER = {
   "Your rights on this collection do not allow this": "Vos droits sur cette collection ne le permettent pas",
   "Your rights on this workspace do not allow this": "Vos droits sur cet espace ne le permettent pas",
   "A key cannot manage people": "Une clé ne peut pas gérer les personnes",
-  "Only the owner of the workspace can do this": "Seule la personne à qui appartient l'espace peut faire cela",
-  "Only the owner can move a drawing to another workspace": "Seule la personne à qui appartient ce dessin peut le mettre dans un autre espace",
+  "Only the people who manage the workspace can do this": "Seules les personnes qui gèrent l'espace peuvent faire cela",
+  "A personal workspace keeps its owner, and nobody else manages it": "Un espace personnel garde son propriétaire, et personne d'autre ne le gère",
+  "A personal workspace goes by the name of its owner, and stays": "Un espace personnel porte le nom de son propriétaire, et reste en place",
+  "Give somebody else the right to manage this workspace first": "Donnez d'abord à quelqu'un d'autre le droit de gérer cet espace",
+  "Only the people who manage a workspace can move its drawings to another one": "Seules les personnes qui gèrent un espace peuvent mettre ses dessins dans un autre",
   "Only the people of its workspace can delete this drawing": "Seules les personnes de son espace peuvent supprimer ce dessin",
   "The public link does not allow this": "Le lien public ne permet pas cela",
   "The drafts keep their name and their place": "Les brouillons gardent leur nom et leur place",
@@ -96,7 +100,7 @@ export const SERVER = {
   "This password cannot be read": "Mot de passe illisible",
   "This address is not valid": "Cette adresse n'est pas valide",
   "This person already has an account": "Cette personne a déjà un compte",
-  "This workspace is already yours": "Cet espace est déjà le vôtre",
+  "You are already in this workspace": "Vous êtes déjà dans cet espace",
 
   // Drawings
   "Type at least two letters": "Tapez au moins deux lettres",

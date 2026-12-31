@@ -4,7 +4,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, NotFound } from "../../shared/Api.ts"
 import { type Access as Level, allows, type Library } from "../../shared/Domain.ts"
 import { says } from "../../shared/messages.ts"
-import { levelOf, type Rights } from "../Access.ts"
+import { Access, levelOf, type Rights, workspaceOf } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireUser } from "../Identity.ts"
 
@@ -19,28 +19,33 @@ const drawer = Effect.fnUntraced(function*(need: "read" | "write" = "read") {
 
 export const LibrariesHandlers = HttpApiBuilder.group(Api, "libraries", Effect.fn(function*(handlers) {
   const sql = yield* PgClient.PgClient
+  const access = yield* Access
+
+  /** `l` is the library: everything to its owner, and to the people of the workspace it is shared with what they may do there. */
+  const rights = (userId: string) => ({
+    columns: sql`CASE WHEN l.owner_id = ${userId} THEN 'manage' WHEN w.access = 'manage' THEN 'edit' ELSE w.access END AS in_workspace, NULL AS on_drawing`,
+    joins: sql`LEFT JOIN workspace_members w ON w.workspace_id = l.workspace_id AND w.user_id = ${userId}`
+  })
 
   const list = Effect.fnUntraced(function*(userId: string) {
     const { key } = yield* CurrentCaller
     const rows = yield* sql<Omit<Library, "access"> & Rights>`
-      SELECT l.id, l.name, l.shared, l.owner_id = ${userId} AS mine, u.name AS owner, l.owner_id, w.access AS in_workspace, NULL AS on_drawing,
+      SELECT l.id, l.name, ${workspaceOf(sql, "l.workspace_id")} AS workspace, l.owner_id = ${userId} AS mine, u.name AS owner, ${rights(userId).columns},
         (SELECT coalesce(json_agg(json_build_object('id', i.id, 'name', i.name, 'elements', i.elements) ORDER BY i.created_at, i.id), '[]')
           FROM library_items i WHERE i.library_id = l.id) AS items
       FROM libraries l JOIN users u ON u.id = l.owner_id
-      LEFT JOIN workspace_members w ON w.owner_id = l.owner_id AND w.user_id = ${userId}
-      WHERE l.owner_id = ${userId} OR (l.shared AND w.access IS NOT NULL) ORDER BY l.owner_id <> ${userId}, lower(l.name)`
+      ${rights(userId).joins}
+      WHERE l.owner_id = ${userId} OR w.access IS NOT NULL ORDER BY l.owner_id <> ${userId}, lower(l.name)`
     return rows.map((r): Library => ({
-      id: r.id, name: r.name, shared: r.shared, mine: r.mine, owner: r.owner, access: levelOf(r, userId, key) ?? "read", items: r.items
+      id: r.id, name: r.name, workspace: r.workspace, mine: r.mine, owner: r.owner, access: levelOf(r, key) ?? "read", items: r.items
     }))
   })
 
-  /** Whoever draws in the workspace may fill its shared libraries; the library itself stays with its owner. */
+  /** Whoever draws in the workspace may fill the libraries shared with it; the library itself stays with its owner. */
   const own = Effect.fnUntraced(function*(id: string, what: "library" | "items") {
     const user = yield* drawer("write")
-    const rows = yield* sql<Rights & { shared: boolean }>`SELECT l.owner_id, l.shared, w.access AS in_workspace, NULL AS on_drawing FROM libraries l
-      LEFT JOIN workspace_members w ON w.owner_id = l.owner_id AND w.user_id = ${user.id} WHERE l.id = ${id}`
-    const row = rows[0]
-    const level: Level | null = row === undefined || (!row.shared && row.ownerId !== user.id) ? null : levelOf(row, user.id, null)
+    const rows = yield* sql<Rights>`SELECT ${rights(user.id).columns} FROM libraries l ${rights(user.id).joins} WHERE l.id = ${id}`
+    const level: Level | null = rows[0] === undefined ? null : levelOf(rows[0], null)
     if (level === null) return yield* new NotFound({ message: says("This library does not exist") })
     if (!allows(level, what === "items" ? "edit" : "manage")) return yield* new Forbidden({ message: says("This library belongs to someone else") })
   })
@@ -66,7 +71,9 @@ export const LibrariesHandlers = HttpApiBuilder.group(Api, "libraries", Effect.f
     }, Effect.catchTag("SqlError", Effect.die)),
     update: Effect.fn(function*({ params, payload }) {
       yield* own(params.id, "library")
-      yield* sql`UPDATE libraries SET name = coalesce(${payload.name ?? null}, name), shared = coalesce(${payload.shared ?? null}, shared) WHERE id = ${params.id}`
+      if (payload.workspaceId != null) yield* access.workspace(payload.workspaceId, "edit")
+      yield* sql`UPDATE libraries SET name = coalesce(${payload.name ?? null}, name),
+        workspace_id = CASE WHEN ${payload.workspaceId === undefined} THEN workspace_id ELSE ${payload.workspaceId ?? null}::uuid END WHERE id = ${params.id}`
     }, Effect.catchTag("SqlError", Effect.die)),
     remove: Effect.fn(function*({ params }) {
       yield* own(params.id, "library")
@@ -85,4 +92,4 @@ export const LibrariesHandlers = HttpApiBuilder.group(Api, "libraries", Effect.f
       yield* sql`DELETE FROM library_items WHERE id = ${params.item} AND library_id = ${params.id}`
     }, Effect.catchTag("SqlError", Effect.die))
   })
-})).pipe(Layer.provide(DbLayer))
+})).pipe(Layer.provide([DbLayer, Access.layer]))

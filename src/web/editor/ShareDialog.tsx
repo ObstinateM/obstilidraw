@@ -37,7 +37,7 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
   const say = useSay()
 
   const right = (m: Member) => {
-    if (m.user.id === drawing.owner.id) return <span className="muted small">{t("Owner")}</span>
+    if (m.user.id === drawing.workspace.id) return <span className="muted small">{t("Owner")}</span>
     if (m.inherited) return <span className="muted small">{t("{right}, through the workspace", { right: RIGHTS[m.access] })}</span>
     return (
       <Select
@@ -73,9 +73,8 @@ const Members = ({ drawing, user }: { readonly drawing: DrawingSummary; readonly
         <p className="muted small">
           {plural(
             inherited,
-            "{n} other person of the workspace of {name} also has access.",
-            "{n} other people of the workspace of {name} also have access.",
-            { name: drawing.owner.name }
+            "{n} other person of its workspace also has access.",
+            "{n} other people of its workspace also have access."
           )}
         </p>
       )}

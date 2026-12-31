@@ -100,7 +100,9 @@ export class Identity extends Context.Service<Identity, {
         const rows = yield* sql<UserRow>`
           INSERT INTO users (id, subject, email, name, color, role)
           VALUES (${id}, ${input.subject}, ${input.email}, ${input.name}, ${colorFor(id)}, ${input.role}) RETURNING *`
-        yield* sql`INSERT INTO collections (id, name, personal_of, owner_id, created_by)
+        yield* sql`INSERT INTO workspaces (id, personal_of) VALUES (${id}, ${id})`
+        yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access) VALUES (${id}, ${id}, 'manage')`
+        yield* sql`INSERT INTO collections (id, name, personal_of, workspace_id, created_by)
           VALUES (${crypto.randomUUID()}, ${says("Drafts")}, ${id}, ${id}, ${id})`
         return toUser(rows[0]!)
       }, sql.withTransaction, Effect.orDie)

@@ -1,76 +1,125 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
-import type { Collection, Member, Person } from "../../shared/Domain.ts"
+import { type Access, allows, type Collection, type Member, type Workspace } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
-import { t } from "../i18n.ts"
-import { refresh, useMe } from "../queries.ts"
+import { quoted, t } from "../i18n.ts"
+import { client, collections, refresh, useMe } from "../queries.ts"
 import { Ask, Bones, Button, Dialog, PersonLine, Select, useSay } from "../ui.tsx"
 import { useChange } from "./actions.tsx"
-import { asLinkAccess, InviteForm, Pending } from "./Invitations.tsx"
+import { InviteForm, Pending } from "./Invitations.tsx"
 import { Problem, RIGHTS } from "./parts.tsx"
 
-const TOUCHED = ["members", "collections", "drawings", "recent", "libraries", "people"]
+const TOUCHED = ["members", "workspaces", "collections", "drawings", "recent", "libraries", "people"]
+const LEVELS: ReadonlyArray<Access> = ["read", "comment", "edit", "manage"]
 
-/** Everybody who can open the workspace of `owner`, and the way in or out. */
-export const WorkspaceDialog = ({ onClose, owner }: { readonly owner: Person; readonly onClose: () => void }) => {
+/** Everybody who can open a workspace, and the way in or out. */
+export const WorkspaceDialog = ({ onClose, workspace }: {
+  readonly workspace: Pick<Workspace, "id" | "name" | "personal" | "access">
+  readonly onClose: () => void
+}) => {
   const { user } = useMe()
   const say = useSay()
   const navigate = useNavigate()
-  const mine = owner.id === user.id
-  const params = { id: owner.id }
-  const [leaving, setLeaving] = useState(false)
-  const members = useQuery({ queryKey: ["members", owner.id], queryFn: () => run(api.workspaces.members({ params })) })
-  const change = useChange(({ access, id }: { readonly id: string; readonly access: string }) => {
-    const at = { params: { ...params, user: id } }
-    return access === "" ? run(api.workspaces.removeMember(at)) : run(api.workspaces.setMember({ ...at, payload: { access: asLinkAccess(access) } }))
+  const { id, name, personal } = workspace
+  const manages = allows(workspace.access, "manage")
+  const params = { id }
+  const [step, setStep] = useState<"people" | "leave" | "rename" | "remove">("people")
+  const members = useQuery({ queryKey: ["members", id], queryFn: () => run(api.workspaces.members({ params })) })
+  const change = useChange(({ access, person }: { readonly person: string; readonly access: string }) => {
+    const at = { params: { ...params, user: person } }
+    const level = LEVELS.find((l) => l === access)
+    return level === undefined ? run(api.workspaces.removeMember(at)) : run(api.workspaces.setMember({ ...at, payload: { access: level } }))
   }, TOUCHED)
+  const back = () => setStep("people")
+  const gone = async (words: string) => {
+    localStorage.removeItem("obstilidraw-collection")
+    await navigate({ to: "/", replace: true })
+    await refresh(...TOUCHED)
+    say(words)
+  }
 
-  if (leaving) {
+  if (step === "leave") {
     return (
       <Ask
-        title={t("Leave the workspace of {name}?", { name: owner.name })}
+        title={personal ? t("Leave the workspace of {name}?", { name }) : t("Leave {title}?", { title: quoted(name) })}
         text={t("You will no longer see its drawings, except those shared with you one by one. You will need a new invitation to come back.")}
         action={t("Leave")}
         danger
         onDone={async () => {
           await run(api.workspaces.removeMember({ params: { ...params, user: user.id } }))
-          localStorage.removeItem("obstilidraw-collection")
-          await refresh(...TOUCHED)
-          await navigate({ to: "/", replace: true })
-          say(t("You left the workspace of {name}", { name: owner.name }))
+          await gone(personal ? t("You left the workspace of {name}", { name }) : t("You left {title}", { title: quoted(name) }))
         }}
-        onClose={() => setLeaving(false)}
+        onClose={back}
+      />
+    )
+  }
+  if (step === "rename") {
+    return (
+      <Ask
+        title={t("Rename the workspace")}
+        field={t("Name")}
+        initial={name}
+        action={t("Rename")}
+        onDone={async (next) => {
+          await run(api.workspaces.rename({ params, payload: { name: next } }))
+          await refresh("workspaces", "collections", "drawings", "recent", "libraries")
+        }}
+        onClose={back}
+      />
+    )
+  }
+  if (step === "remove") {
+    return (
+      <Ask
+        title={t("Delete {title}?", { title: quoted(name) })}
+        text={t("Only a workspace without drawings can be deleted. Its empty collections go with it, for everybody.")}
+        action={t("Delete")}
+        danger
+        onDone={async () => {
+          await run(api.workspaces.remove({ params }))
+          await gone(t("{title} is deleted", { title: quoted(name) }))
+        }}
+        onClose={back}
       />
     )
   }
 
   const right = (m: Member) => {
     if (m.inherited) return <span className="muted small">{t("Owner")}</span>
-    if (!mine) return <span className="muted small">{RIGHTS[m.access]}</span>
+    if (!manages) return <span className="muted small">{RIGHTS[m.access]}</span>
     return (
       <Select
         label={t("Rights of {name}", { name: m.user.name })}
         value={m.access}
         disabled={change.isPending}
-        options={[["read", RIGHTS.read], ["comment", RIGHTS.comment], ["edit", RIGHTS.edit], ["", t("Remove")]]}
-        onPick={(access) => change.mutate({ id: m.user.id, access })}
+        options={[
+          ...LEVELS.filter((l) => !personal || l !== "manage").map((l) => [l, RIGHTS[l]] as const),
+          ...(m.user.id === user.id ? [] : [["", t("Remove")] as const])
+        ]}
+        onPick={(access) => change.mutate({ person: m.user.id, access })}
       />
     )
   }
 
   return (
-    <Dialog title={mine ? t("People in my workspace") : t("Workspace of {name}", { name: owner.name })} onClose={onClose} width={560}>
+    <Dialog
+      title={id === user.id ? t("People in my workspace") : personal ? t("Workspace of {name}", { name }) : t("People in {title}", { title: quoted(name) })}
+      onClose={onClose}
+      width={560}
+    >
       <div className="dialog-body">
-        {mine && (
+        {manages && (
           <>
             <p className="muted">
-              {t("They open every collection, your drafts included. To show a single drawing, use the Share button of that drawing.")}
+              {personal
+                ? t("They open every collection, your drafts included. To show a single drawing, use the Share button of that drawing.")
+                : t("They open every collection of this workspace, and nothing of your own. Those who can manage also decide who comes in.")}
             </p>
             <InviteForm
               send={(payload) => run(api.workspaces.invite({ params, payload }))}
               keys={TOUCHED}
-              onAdded={() => say(t("Added to your workspace"))}
+              onAdded={() => say(t("Added to the workspace"))}
             />
           </>
         )}
@@ -86,9 +135,15 @@ export const WorkspaceDialog = ({ onClose, owner }: { readonly owner: Person; re
             ))}
           </ul>
         )}
-        {mine && <Pending filter={(i) => i.workspaceId === user.id} />}
+        {manages && <Pending filter={(i) => i.workspaceId === id} />}
         <div className="dialog-actions">
-          {!mine && <Button kind="danger" icon="out" onClick={() => setLeaving(true)}>{t("Leave the workspace")}</Button>}
+          {id !== user.id && <Button kind="danger" icon="out" onClick={() => setStep("leave")}>{t("Leave the workspace")}</Button>}
+          {manages && !personal && (
+            <>
+              <Button kind="danger" icon="trash" onClick={() => setStep("remove")}>{t("Delete")}</Button>
+              <Button icon="pen" onClick={() => setStep("rename")}>{t("Rename")}</Button>
+            </>
+          )}
           <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       </div>
@@ -96,8 +151,29 @@ export const WorkspaceDialog = ({ onClose, owner }: { readonly owner: Person; re
   )
 }
 
-export const NewCollection = ({ onClose, onMade, owner }: {
-  readonly owner: Person
+/** A place for several people, apart from the workspace each of them has. */
+export const NewWorkspace = ({ onClose, onMade }: { readonly onClose: () => void; readonly onMade: (id: string) => void }) => {
+  const navigate = useNavigate()
+  return (
+    <Ask
+      title={t("New workspace")}
+      text={t("A place to draw with other people: a company, a client, a club. Your own workspace stays apart.")}
+      field={t("Name")}
+      action={t("Create")}
+      onDone={async (name) => {
+        const made = await run(api.workspaces.create({ payload: { name } }))
+        await refresh("workspaces", "collections")
+        const first = client.getQueryData(collections.queryKey)?.find((c) => c.workspace.id === made.id)
+        if (first !== undefined) await navigate({ to: "/c/$id", params: { id: first.id } })
+        onMade(made.id)
+      }}
+      onClose={onClose}
+    />
+  )
+}
+
+export const NewCollection = ({ onClose, onMade, workspace }: {
+  readonly workspace: Pick<Workspace, "id">
   readonly onClose: () => void
   readonly onMade: (made: Collection) => void
 }) => (
@@ -106,7 +182,7 @@ export const NewCollection = ({ onClose, onMade, owner }: {
     field={t("Name")}
     action={t("Create")}
     onDone={async (name) => {
-      const made = await run(api.collections.create({ payload: { name, workspaceId: owner.id } }))
+      const made = await run(api.collections.create({ payload: { name, workspaceId: workspace.id } }))
       await refresh("collections")
       onMade(made)
     }}

@@ -183,7 +183,7 @@ export const InvitationPage = () => {
     <Frame foot={instance && t("Instance {name}, invitation valid until {date}", { name: instance.name, date: date(expiresAt) })}>
       <h1>
         {kind === "workspace"
-          ? <>{t("{name} invites you to their workspace.", { name: from })}<br />{ALLOWED[access]}</>
+          ? <>{target === null ? t("{name} invites you to their workspace.", { name: from }) : t("{name} invites you to {place}.", { name: from, place: quoted(target) })}<br />{ALLOWED[access]}</>
           : t("{name} invites you to {place}.", { name: from, place: kind === "drawing" ? quoted(target ?? "") : instance?.name ?? "Obstilidraw" })}
       </h1>
       {instance?.passwords === true && (

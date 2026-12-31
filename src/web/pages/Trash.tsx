@@ -24,7 +24,7 @@ export const TrashPage = () => {
       run: () => void navigate({ to: "/d/$id", params: { id: d.id }, search: {} })
     }))
   const rows = all.data ?? []
-  // What was thrown away in the workspace of somebody else is for them to erase.
+  // What was thrown away is erased by those who manage its workspace.
   const mine = rows.filter((d) => allows(d.access, "manage"))
   const deletion = (d: DrawingSummary) => {
     if (d.deletedAt === null) return ""
@@ -52,7 +52,7 @@ export const TrashPage = () => {
             key: d.id,
             cells: [
               d.title,
-              placeOf({ name: d.collectionName, owner: d.owner }, user.id),
+              placeOf({ name: d.collectionName, workspace: d.workspace }, user.id),
               deletion(d),
               d.deletedAt === null ? "" : plural(daysLeft(d.deletedAt, KEPT_DAYS), "{n} day", "{n} days"),
               <span key="actions" className="row">

@@ -9,7 +9,7 @@ import { DbLayer } from "./Db.ts"
 
 export interface InviteRow extends Omit<Invite, "url"> {
   readonly from: string | null
-  /** Title of the drawing, or name of the person whose workspace it is. */
+  /** Title of the drawing, or name of the workspace when it has one of its own. */
   readonly target: string | null
 }
 
@@ -48,16 +48,17 @@ export class Invites extends Context.Service<Invites, {
       const select = sql`SELECT i.id, i.email, i.role, i.drawing_id, i.workspace_id, i.access, i.expires_at,
           u.name AS "from", coalesce(d.title, w.name) AS target
         FROM invites i LEFT JOIN users u ON u.id = i.created_by
-        LEFT JOIN users w ON w.id = i.workspace_id
+        LEFT JOIN workspaces w ON w.id = i.workspace_id
         LEFT JOIN drawings d ON d.id = i.drawing_id LEFT JOIN collections c ON c.id = d.collection_id`
 
       const toInvite = (r: InviteRow, url: string | null): Invite => ({
         id: r.id, email: r.email, role: r.role, drawingId: r.drawingId, workspaceId: r.workspaceId, access: r.access, expiresAt: r.expiresAt, url
       })
 
-      /** The owner of a drawing also holds the invitations others sent to it. Admins hold those that only open an account. */
+      /** Whoever manages a workspace also holds the invitations others sent to it and to its drawings. Admins hold those that only open an account. */
       const held = (user: User) =>
-        sql`i.accepted_at IS NULL AND (i.role = 'member' OR ${user.role === "admin"}) AND (i.created_by = ${user.id} OR i.workspace_id = ${user.id} OR c.owner_id = ${user.id}
+        sql`i.accepted_at IS NULL AND (i.role = 'member' OR ${user.role === "admin"}) AND (i.created_by = ${user.id}
+          OR EXISTS (SELECT 1 FROM workspace_members m WHERE m.user_id = ${user.id} AND m.access = 'manage' AND m.workspace_id IN (i.workspace_id, c.workspace_id))
           OR (${user.role === "admin"} AND i.workspace_id IS NULL AND i.drawing_id IS NULL))`
 
       /** An invitation is worth nothing once the account that sent it is disabled. */
@@ -123,8 +124,8 @@ export class Invites extends Context.Service<Invites, {
             WHERE ${alive} AND (token_hash = ${value === null ? "" : sha256(value)} OR email = ${email?.toLowerCase() ?? ""})
             RETURNING workspace_id, drawing_id, access`
           for (const r of rows) {
-            if (r.workspaceId !== null && r.workspaceId !== userId) {
-              yield* sql`INSERT INTO workspace_members (owner_id, user_id, access)
+            if (r.workspaceId !== null) {
+              yield* sql`INSERT INTO workspace_members (workspace_id, user_id, access)
                 VALUES (${r.workspaceId}, ${userId}, ${r.access}) ON CONFLICT DO NOTHING`
             }
             if (r.drawingId !== null) {
@@ -139,7 +140,7 @@ export class Invites extends Context.Service<Invites, {
           // Where something happened last, so that the first page is not an empty one.
           const places = yield* sql<{ id: string }>`SELECT c.id FROM collections c
             LEFT JOIN drawings d ON d.collection_id = c.id AND d.deleted_at IS NULL
-            WHERE c.owner_id = ${workspace} GROUP BY c.id ORDER BY max(d.updated_at) DESC NULLS LAST, c.personal_of IS NULL LIMIT 1`
+            WHERE c.workspace_id = ${workspace} GROUP BY c.id ORDER BY max(d.updated_at) DESC NULLS LAST, c.personal_of IS NULL LIMIT 1`
           return { to: places[0] === undefined ? null : `/c/${places[0].id}` }
         }, sql.withTransaction, Effect.orDie)
       })

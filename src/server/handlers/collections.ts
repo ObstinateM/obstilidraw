@@ -2,9 +2,9 @@ import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api, CurrentCaller, Forbidden, Invalid } from "../../shared/Api.ts"
-import type { Collection, Person } from "../../shared/Domain.ts"
+import type { Collection } from "../../shared/Domain.ts"
 import { says } from "../../shared/messages.ts"
-import { Access, levelOf, type Rights } from "../Access.ts"
+import { Access, levelOf, type Rights, workspaceOf } from "../Access.ts"
 import { DbLayer } from "../Db.ts"
 import { requireUser } from "../Identity.ts"
 
@@ -16,21 +16,20 @@ export const CollectionsHandlers = HttpApiBuilder.group(Api, "collections", Effe
     const user = yield* requireUser()
     const { key } = yield* CurrentCaller
     const only = key?.collectionId ?? null
-    const rows = yield* sql<Rights & Pick<Collection, "id" | "name" | "personal" | "drawings" | "members"> & { owner: Person }>`
-      SELECT c.id, c.name, c.owner_id, c.personal_of IS NOT NULL AS personal, w.access AS in_workspace, NULL AS on_drawing,
-        json_build_object('id', o.id, 'name', o.name, 'color', o.color) AS owner,
+    const rows = yield* sql<Rights & Pick<Collection, "id" | "name" | "workspace" | "personal" | "drawings" | "members">>`
+      SELECT c.id, c.name, c.personal_of IS NOT NULL AS personal, w.access AS in_workspace, NULL AS on_drawing,
+        ${workspaceOf(sql, "c.workspace_id")} AS workspace,
         (SELECT count(*)::int FROM drawings d WHERE d.collection_id = c.id AND d.deleted_at IS NULL) AS drawings,
-        (SELECT count(*)::int FROM workspace_members x JOIN users u ON u.id = x.user_id WHERE x.owner_id = c.owner_id AND NOT u.disabled) AS members
-      FROM collections c JOIN users o ON o.id = c.owner_id
-      LEFT JOIN workspace_members w ON w.owner_id = c.owner_id AND w.user_id = ${user.id}
-      WHERE (c.owner_id = ${user.id} OR w.access IS NOT NULL) AND (${only}::uuid IS NULL OR c.id = ${only}::uuid)
-      ORDER BY c.owner_id <> ${user.id}, lower(o.name), c.owner_id, c.personal_of IS NULL, lower(c.name)`
+        (SELECT count(*)::int FROM workspace_members x JOIN users u ON u.id = x.user_id WHERE x.workspace_id = c.workspace_id AND NOT u.disabled) AS members
+      FROM collections c JOIN workspace_members w ON w.workspace_id = c.workspace_id AND w.user_id = ${user.id}
+      WHERE ${only}::uuid IS NULL OR c.id = ${only}::uuid
+      ORDER BY c.workspace_id <> ${user.id}, c.workspace_id, c.personal_of IS NULL, lower(c.name)`
     return rows.map((r): Collection => ({
       id: r.id,
       name: r.name,
-      owner: r.owner,
+      workspace: r.workspace,
       personal: r.personal,
-      access: levelOf(r, user.id, key) ?? "read",
+      access: levelOf(r, key) ?? "read",
       drawings: r.drawings,
       members: r.members
     }))
@@ -50,10 +49,10 @@ export const CollectionsHandlers = HttpApiBuilder.group(Api, "collections", Effe
       const user = yield* requireUser("write")
       const { key } = yield* CurrentCaller
       if (key !== null && key.collectionId !== null) return yield* new Forbidden({ message: says("This key is limited to one collection") })
-      const owner = payload.workspaceId ?? user.id
-      yield* access.workspace(owner, "edit")
+      const workspace = payload.workspaceId ?? user.id
+      yield* access.workspace(workspace, "edit")
       const id = crypto.randomUUID()
-      yield* sql`INSERT INTO collections (id, name, owner_id, created_by) VALUES (${id}, ${payload.name}, ${owner}, ${user.id})`
+      yield* sql`INSERT INTO collections (id, name, workspace_id, created_by) VALUES (${id}, ${payload.name}, ${workspace}, ${user.id})`
       return (yield* list()).find((c) => c.id === id)!
     }, Effect.catchTag("SqlError", Effect.die)),
     update: Effect.fn(function*({ params, payload }) {

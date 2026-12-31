@@ -127,6 +127,12 @@ const collections = HttpApiGroup.make("collections").add(
 
 /** A workspace has the id of the person it belongs to. */
 const workspaces = HttpApiGroup.make("workspaces").add(
+  HttpApiEndpoint.get("list", "/workspaces", { success: Schema.Array(D.Workspace), error: Failures }),
+  /** A shared workspace, with a first collection. The caller manages it. */
+  HttpApiEndpoint.post("create", "/workspaces", { payload: Schema.Struct({ name: D.Name }), success: D.Workspace, error: Failures }),
+  HttpApiEndpoint.patch("rename", "/workspaces/:id", { params: id, payload: Schema.Struct({ name: D.Name }), success: NoContent, error: Failures }),
+  /** Only once it holds no drawing. */
+  HttpApiEndpoint.delete("remove", "/workspaces/:id", { params: id, success: NoContent, error: Failures }),
   HttpApiEndpoint.get("members", "/workspaces/:id/members", { params: id, success: Schema.Array(D.Member), error: Failures }),
   HttpApiEndpoint.post("invite", "/workspaces/:id/members", {
     params: id,
@@ -136,7 +142,7 @@ const workspaces = HttpApiGroup.make("workspaces").add(
   }),
   HttpApiEndpoint.put("setMember", "/workspaces/:id/members/:user", {
     params: { ...id, user: D.Id },
-    payload: Schema.Struct({ access: D.LinkAccess }),
+    payload: Schema.Struct({ access: D.Access }),
     success: NoContent,
     error: Failures
   }),
@@ -220,7 +226,7 @@ const people = HttpApiGroup.make("people").add(
       email: Schema.String,
       /** What it opens, besides an account. */
       kind: Schema.Literals(["account", "workspace", "drawing"]),
-      /** Title of the drawing, or name of the person whose workspace it is. */
+      /** Title of the drawing, or name of the workspace. Null for the workspace of a person. */
       target: Schema.NullOr(Schema.String),
       access: D.LinkAccess,
       expiresAt: Schema.DateFromString
@@ -270,7 +276,7 @@ const libraries = HttpApiGroup.make("libraries").add(
   }),
   HttpApiEndpoint.patch("update", "/libraries/:id", {
     params: id,
-    payload: Schema.Struct({ name: Schema.optional(D.Name), shared: Schema.optional(Schema.Boolean) }),
+    payload: Schema.Struct({ name: Schema.optional(D.Name), /** The workspace whose people see it. Null: only its owner does. */ workspaceId: Schema.optional(Schema.NullOr(D.Id)) }),
     success: NoContent,
     error: Failures
   }),

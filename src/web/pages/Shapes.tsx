@@ -4,10 +4,10 @@ import { allows, type Library, type LibraryItem } from "../../shared/Domain.ts"
 import { api, run } from "../api.ts"
 import { quoted, t } from "../i18n.ts"
 import { cloneElements } from "../editor/excalidraw.ts"
-import { collections, libraries, refresh, useMe } from "../queries.ts"
-import { Ask, Button, Dialog, Empty, Menu, Tag, useSay } from "../ui.tsx"
+import { collections, libraries, refresh, useMe, workspaces } from "../queries.ts"
+import { Ask, Button, Dialog, Empty, Menu, Select, Tag, useSay } from "../ui.tsx"
 import { homeCollection, useChange, useImport, useNewDrawing } from "./actions.tsx"
-import { PageHead, Problem, saveBlob } from "./parts.tsx"
+import { PageHead, Problem, saveBlob, workspaceName } from "./parts.tsx"
 import { Preview, repaired } from "./Preview.tsx"
 
 const nameOf = (item: LibraryItem) => (item.name === "" ? t("No name") : item.name)
@@ -56,7 +56,7 @@ const Shape = ({ item, library, edits, onClose }: {
     return (
       <Ask
         title={t("Delete {title}?", { title: quoted(nameOf(item)) })}
-        text={library.shared ? t("It goes away for everybody. Drawings that use it do not change.") : t("Drawings that use it do not change.")}
+        text={library.workspace !== null ? t("It goes away for everybody. Drawings that use it do not change.") : t("Drawings that use it do not change.")}
         action={t("Delete")}
         danger
         onDone={async () => {
@@ -96,27 +96,56 @@ const ShapeBones = () => (
   </div>
 )
 
-const Series = ({ library }: { readonly library: Library }) => {
+/** A library is open to one workspace, or to nobody else. */
+const Rights = ({ library, onClose }: { readonly library: Library; readonly onClose: () => void }) => {
+  const { user } = useMe()
   const say = useSay()
+  const places = (useQuery(workspaces).data ?? []).filter((w) => allows(w.access, "edit") || w.id === library.workspace?.id)
+  const share = useChange(
+    (workspaceId: string | null) => run(api.libraries.update({ params: { id: library.id }, payload: { workspaceId } })),
+    ["libraries"],
+    (_, id) => {
+      const to = places.find((w) => w.id === id)
+      say(to === undefined
+        ? t("{title} is private", { title: quoted(library.name) })
+        : t("{title} is open to {place}", { title: quoted(library.name), place: quoted(workspaceName(to, user.id)) }))
+    }
+  )
+  return (
+    <Dialog title={t("Access to {title}", { title: quoted(library.name) })} onClose={onClose}>
+      <div className="dialog-body">
+        <p className="muted">{t("The people of the workspace see this library, and those who can edit add, rename or delete shapes in it.")}</p>
+        <Select
+          label={t("Who sees this library")}
+          className="select full"
+          value={library.workspace?.id ?? ""}
+          disabled={share.isPending}
+          options={[["", t("Only me")], ...places.map((w) => [w.id, workspaceName(w, user.id)] as const)]}
+          onPick={(id) => share.mutate(id === "" ? null : id)}
+        />
+        <div className="dialog-actions"><Button onClick={onClose}>{t("Close")}</Button></div>
+      </div>
+    </Dialog>
+  )
+}
+
+const Series = ({ library }: { readonly library: Library }) => {
+  const { user } = useMe()
   const [dialog, setDialog] = useState<"rename" | "remove" | "rights" | null>(null)
   const [shape, setShape] = useState<LibraryItem | null>(null)
   const params = { id: library.id }
   const manages = library.mine
   const fills = allows(library.access, "edit")
-  const share = useChange((shared: boolean) => run(api.libraries.update({ params, payload: { shared } })), ["libraries"], (_, shared) =>
-    say(shared ? t("The people of your workspace see {title}", { title: quoted(library.name) }) : t("{title} is private", { title: quoted(library.name) })))
   const close = () => setDialog(null)
 
   return (
     <section className="series" aria-label={library.name}>
       <header>
         <h2>{library.name}</h2>
-        {library.shared ? <Tag>{t("Shared")}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
+        {library.workspace !== null ? <Tag>{workspaceName(library.workspace, user.id)}</Tag> : <Tag tone="neutral">{t("Private")}</Tag>}
         {!library.mine && <span className="muted small">{t("by {name}", { name: library.owner })}</span>}
         <span className="row push">
-          {manages && (library.shared
-            ? <Button onClick={() => setDialog("rights")}>{t("Manage access")}</Button>
-            : <Button icon="share" busy={share.isPending} onClick={() => share.mutate(true)}>{t("Share with my workspace")}</Button>)}
+          {manages && <Button icon="share" onClick={() => setDialog("rights")}>{t("Share")}</Button>}
           <Menu
             label={t("Actions on the library {name}", { name: library.name })}
             items={[
@@ -144,15 +173,7 @@ const Series = ({ library }: { readonly library: Library }) => {
           </div>
         )}
       {shape !== null && <Shape item={shape} library={library} edits={fills} onClose={() => setShape(null)} />}
-      {dialog === "rights" && (
-        <Ask
-          title={t("Access to {title}", { title: quoted(library.name) })}
-          text={t("The people invited to your workspace see this library, and those who can edit add, rename or delete shapes in it. If you make it private, only you will still see it.")}
-          action={t("Make private")}
-          onDone={() => share.mutateAsync(false).catch(() => undefined)}
-          onClose={close}
-        />
-      )}
+      {dialog === "rights" && <Rights library={library} onClose={close} />}
       {dialog === "rename" && (
         <Ask
           title={t("Rename the library")}
@@ -169,7 +190,7 @@ const Series = ({ library }: { readonly library: Library }) => {
       {dialog === "remove" && (
         <Ask
           title={t("Delete {title}?", { title: quoted(library.name) })}
-          text={library.shared
+          text={library.workspace !== null
             ? t("The library and its shapes go away for everybody. Drawings that use them do not change.")
             : t("The library and its shapes go away. Drawings that use them do not change.")}
           action={t("Delete")}
@@ -211,7 +232,7 @@ export const ShapesPage = () => {
       {creating && (
         <Ask
           title={t("New library")}
-          text={t("It is private at first. You can share it with the people of your workspace later.")}
+          text={t("It is private at first. You can share it with a workspace later.")}
           field={t("Name")}
           action={t("Create")}
           onDone={async (name) => {

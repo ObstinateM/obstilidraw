@@ -53,18 +53,18 @@ export const SharingHandlers = HttpApiBuilder.group(Api, "sharing", Effect.fn(fu
       // Names and addresses are not for whoever found the link.
       if (at.own === null) return yield* new Forbidden({ message: says("The public link does not allow this") })
       const rows = yield* sql<Person & Rights & { email: string }>`
-        SELECT u.id, u.name, u.color, u.email, c.owner_id, w.access AS in_workspace, dm.access AS on_drawing
+        SELECT u.id, u.name, u.color, u.email, w.access AS in_workspace, dm.access AS on_drawing
         FROM drawings d JOIN collections c ON c.id = d.collection_id JOIN users u ON u.id IN ${audienceOf(sql, params.id)}
         LEFT JOIN drawing_members dm ON dm.drawing_id = d.id AND dm.user_id = u.id
-        LEFT JOIN workspace_members w ON w.owner_id = c.owner_id AND w.user_id = u.id
-        WHERE d.id = ${params.id} AND NOT u.disabled ORDER BY u.id <> c.owner_id, lower(u.name)`
+        LEFT JOIN workspace_members w ON w.workspace_id = c.workspace_id AND w.user_id = u.id
+        WHERE d.id = ${params.id} AND NOT u.disabled ORDER BY u.id <> c.workspace_id, lower(u.name)`
       return rows.map((r): Member => {
-        const level = levelOf(r, r.id, null)!
+        const level = levelOf(r, null)!
         return {
           user: { id: r.id, name: r.name, color: r.color },
           email: r.email,
           access: level,
-          inherited: allows(levelOf({ ...r, onDrawing: null }, r.id, null), level)
+          inherited: allows(levelOf({ ...r, onDrawing: null }, null), level)
         }
       })
     }, Effect.catchTag("SqlError", Effect.die)),

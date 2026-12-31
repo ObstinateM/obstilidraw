@@ -61,9 +61,9 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
   const { user } = useMe()
   const all = useQuery(collections)
   const move = useMoveDrawing()
-  // Only its owner may give a drawing to another workspace.
+  // Only whoever manages a workspace may give its drawings to another one.
   const open = (all.data ?? []).filter((c) =>
-    c.id !== drawing.collectionId && allows(c.access, "edit") && (drawing.owner.id === user.id || c.owner.id === drawing.owner.id))
+    c.id !== drawing.collectionId && allows(c.access, "edit") && (allows(drawing.workspaceAccess, "manage") || c.workspace.id === drawing.workspace.id))
   const [to, setTo] = useState<Collection | null>(null)
   return (
     <Dialog title={t("Move {title}", { title: titleOf(drawing) })} onClose={onClose}>
@@ -86,8 +86,8 @@ const Move = ({ drawing, onClose }: { readonly drawing: DrawingSummary; readonly
               ))}
             </fieldset>
           )}
-        {to !== null && to.owner.id !== drawing.owner.id && (
-          <p className="muted">{t("The drawing will belong to {name}, and to the people of that workspace.", { name: to.owner.name })}</p>
+        {to !== null && to.workspace.id !== drawing.workspace.id && (
+          <p className="muted">{t("This is another workspace: its people will open the drawing, and those of the present one no longer will.")}</p>
         )}
         <div className="dialog-actions">
           <Button onClick={onClose}>{t("Cancel")}</Button>
@@ -160,7 +160,7 @@ export const DrawingCard = ({ drawing, local, under }: {
 
   const onlyHere = local?.isNew === true
   const edits = allows(drawing.access, "edit")
-  const moves = allows(drawing.workspace, "edit")
+  const moves = allows(drawing.workspaceAccess, "edit")
   const tidies = moves || allows(drawing.access, "manage")
   const items: ReadonlyArray<MenuItem> = onlyHere
     ? [{ label: t("Delete from this device"), icon: "trash", danger: true, onPick: () => setDialog("forget") }]
@@ -170,7 +170,7 @@ export const DrawingCard = ({ drawing, local, under }: {
       ...(moves ? [{ label: t("Move"), icon: "move", onPick: () => setDialog("move") } as const] : []),
       { label: t("Export"), icon: "dl", onPick: () => setDialog("export") },
       ...(tidies ? [{ label: t("Move to trash"), icon: "trash", danger: true, onPick: () => trash.mutate() } as const] : []),
-      ...(drawing.workspace === null ? [{ label: t("Leave this drawing"), icon: "out", danger: true, onPick: () => setDialog("leave") } as const] : [])
+      ...(drawing.workspaceAccess === null ? [{ label: t("Leave this drawing"), icon: "out", danger: true, onPick: () => setDialog("leave") } as const] : [])
     ]
 
   const live = drawing.live.length > 0
@@ -222,7 +222,7 @@ export const DrawingCard = ({ drawing, local, under }: {
       {dialog === "leave" && (
         <Ask
           title={t("Leave {title}?", { title: titleOf(drawing) })}
-          text={t("It will no longer be in your lists. {name} can invite you again.", { name: drawing.owner.name })}
+          text={t("It will no longer be in your lists, unless somebody invites you again.")}
           action={t("Leave")}
           danger
           onDone={async () => {

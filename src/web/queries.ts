@@ -15,7 +15,7 @@ export const client = new QueryClient({
 })
 
 /** Lists kept on the device, so that the application opens without a network. */
-const KEPT = ["me", "collections", "drawings", "recent", "libraries"]
+const KEPT = ["me", "workspaces", "collections", "drawings", "recent", "libraries"]
 client.getQueryCache().subscribe((event) => {
   if (event.type !== "updated" || event.action.type !== "success") return
   if (KEPT.includes(String(event.query.queryKey[0]))) void saveQuery(event.query.queryKey, event.query.state.data)
@@ -26,6 +26,7 @@ export const restoreQueries = async () => {
 
 export const me = queryOptions({ queryKey: ["me"], queryFn: () => run(api.system.me()), staleTime: 60_000 })
 export const collections = queryOptions({ queryKey: ["collections"], queryFn: () => run(api.collections.list()), refetchInterval: 60_000 })
+export const workspaces = queryOptions({ queryKey: ["workspaces"], queryFn: () => run(api.workspaces.list()), refetchInterval: 60_000 })
 export const drawings = queryOptions({
   queryKey: ["drawings"],
   queryFn: () => run(api.drawings.list({ query: {} })),

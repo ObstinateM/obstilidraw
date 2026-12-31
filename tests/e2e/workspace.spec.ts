@@ -213,6 +213,36 @@ test("somebody is invited to the whole workspace, then leaves it", async ({ brow
   await expect(david.getByRole("link", { name: /Plan des semis/ })).toHaveCount(0)
 })
 
+test("a shared workspace is made, filled by two people, then deleted", async ({ browser }) => {
+  const [alice, bob] = [await as(browser, "Alice Martin"), await as(browser, "Bob Durand")]
+  await alice.goto("/")
+  await alice.getByRole("button", { name: "Nouvel espace" }).click()
+  await alice.getByRole("dialog").getByRole("textbox").fill("Potager commun")
+  await alice.keyboard.press("Enter")
+  // The people come first.
+  const people = alice.getByRole("dialog", { name: "Personnes dans « Potager commun »" })
+  await people.getByLabel("Inviter par adresse e-mail").fill("bob@example.com")
+  await people.getByRole("button", { name: "Inviter" }).click()
+  await expect(people.getByText("Bob Durand")).toBeVisible()
+  await people.getByLabel("Droits de Bob Durand").selectOption("manage")
+  await people.getByRole("button", { name: "Fermer" }).last().click()
+  await expect(alice.getByRole("heading", { name: "Général", level: 1 })).toBeVisible()
+  await expect(alice.getByText("0 dessin, Potager commun, 2 personnes")).toBeVisible()
+
+  await bob.reload()
+  const nav = bob.getByRole("navigation", { name: "Potager commun" })
+  await nav.getByRole("link", { name: /Général/ }).click()
+  await expect(bob.getByRole("heading", { name: "Général", level: 1 })).toBeVisible()
+  await nav.getByRole("button", { name: "Personnes : Potager commun" }).click()
+  await bob.getByRole("dialog").getByRole("button", { name: "Renommer" }).click()
+  await bob.getByRole("dialog").getByRole("textbox").fill("Verger")
+  await bob.keyboard.press("Enter")
+  await bob.getByRole("dialog", { name: "Personnes dans « Verger »" }).getByRole("button", { name: "Supprimer" }).click()
+  await bob.getByRole("dialog").getByRole("button", { name: "Supprimer" }).click()
+  await expect(bob.getByText("« Verger » est supprimé")).toBeVisible()
+  await expect(bob.getByRole("navigation", { name: "Verger" })).toHaveCount(0)
+})
+
 test("a single drawing is shared, and nothing else", async ({ browser }) => {
   const [chloe, bob] = [await as(browser, "Chloé Petit"), await as(browser, "Bob Durand")]
   const id = await drawing(chloe, "Serre", [box(0, 0)])

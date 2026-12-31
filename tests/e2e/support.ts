@@ -21,10 +21,11 @@ export const as = async (browser: Browser, who: Who, options: Parameters<Browser
   if ((await (await context.request.get("/api/v1/me")).json()).user === null) {
     const admin = await browser.newContext()
     await signIn(await admin.newPage(), "Alice Martin")
-    const made = await admin.request.post("/api/v1/invites", { headers: ORIGIN, data: { email: EMAIL[who], role: "member" } })
-    expect(made.ok(), await made.text()).toBe(true)
+    const answer = await (await admin.request.post("/api/v1/invites", { headers: ORIGIN, data: { email: EMAIL[who], role: "member" } })).text()
     await admin.close()
     await signIn(page, who)
+    // Another test may have let them in meanwhile: what counts is that they are.
+    expect((await (await context.request.get("/api/v1/me")).json()).user, answer).not.toBeNull()
   }
   return page
 }
