@@ -178,7 +178,8 @@ test("an editor that opens with its panel puts its title in place at once", asyn
   })
   await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 })
   await page.goto(`/d/${id}?panel=comments`)
-  await expect(page.getByRole("button", { name: "Nouveau commentaire" })).toBeVisible()
+  // Four times slower than a machine that may be slow already.
+  await expect(page.getByRole("button", { name: "Nouveau commentaire" })).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => [...(window as unknown as { tops: Set<number> }).tops])).toHaveLength(1)
 })
