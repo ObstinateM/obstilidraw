@@ -455,6 +455,11 @@ describe("files", () => {
     assert.include(got.headers.get("content-security-policy")!, "sandbox")
     assert.isAbove((await bob.fetch(`/api/v1/drawings/${id}/files/f1`)).status, 399)
   })
+  it("lets no cache on the way keep a refusal", async () => {
+    const refusal = await server.browser().call("GET", `/drawings/${await make(alice, "Privé")}/thumbnail.png`)
+    assert.include([401, 404], refusal.status)
+    assert.include(refusal.headers.get("cache-control"), "private")
+  })
   it("exports a drawing", async () => {
     const id = await make(alice, "Export", { elements: [shape("a", { strokeColor: "#1e1e1e", backgroundColor: "transparent", seed: 1 })] })
     const image = await alice.fetch(`/api/v1/drawings/${id}/export.png`)

@@ -75,7 +75,8 @@ const Guard = HttpRouter.middleware(
           headers["content-security-policy"] = path.startsWith("/e/") ? page : `${page}; frame-ancestors 'self'`
         }
         if (path.startsWith("/assets/")) headers["cache-control"] = "public, max-age=31536000, immutable"
-        else if (response.headers["cache-control"] === undefined) headers["cache-control"] = "no-cache"
+        // Without "private", Cloudflare keeps .js and .png answers for hours, refusals included.
+        else if (response.headers["cache-control"] === undefined) headers["cache-control"] = "private, no-cache"
         return HttpServerResponse.setHeaders(response, headers)
       })
   }),
