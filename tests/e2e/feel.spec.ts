@@ -113,6 +113,8 @@ test("a presentation leaves nothing of its look on the other pages", async ({ br
 const pushed = async (page: Page, act: () => Promise<unknown>) => {
   await page.waitForTimeout(400)
   await page.evaluate(() => {
+    // Somebody else may come online right now: their face is measured where it ends, not on its way in.
+    for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY) a.finish()
     const places = new Map<Element, DOMRect>()
     for (const el of document.querySelectorAll("#root *, dialog *")) {
       if (el.closest(".excalidraw, svg, .toasts") === null && el.getClientRects().length > 0) places.set(el, el.getBoundingClientRect())
