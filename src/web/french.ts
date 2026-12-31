@@ -442,6 +442,7 @@ export const FRENCH = {
   "At least 8 characters": "Au moins 8 caractères",
   "Protect": "Protéger",
   "Allow comments without an account": "Autoriser les commentaires sans compte",
+  "Until you press Protect, the link opens without a password.": "Tant que vous n'avez pas cliqué sur Protéger, le lien s'ouvre sans mot de passe.",
   "Embed in a page": "Intégrer dans une page",
   "See it as a visitor": "Voir comme un visiteur",
   "Link revoked: the address no longer works": "Lien révoqué : l'adresse ne fonctionne plus",

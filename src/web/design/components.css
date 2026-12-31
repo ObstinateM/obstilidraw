@@ -94,6 +94,7 @@ textarea.input { padding: var(--s2) var(--s3); resize: vertical; line-height: 1.
 .segments button { flex: 1; min-height: var(--control); border: 0; border-radius: var(--radius-s); background: none; font-size: var(--text-2); font-weight: 600; cursor: pointer; transition: background-color var(--normal), box-shadow var(--normal); }
 .segments button[aria-pressed="true"] { background: var(--island); box-shadow: var(--shadow); }
 .copy-line { display: flex; align-items: flex-end; gap: var(--s2); }
+.copy-line.hinted { align-items: flex-start; }
 .copy-line .btn { min-height: var(--control-l); flex: none; }
 /* One field. The rights and the button come inside it once there is somebody to invite, and nothing around moves. */
 .dialog form.invite-line { flex-flow: row nowrap; align-items: center; gap: var(--s1); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); transition: border-color var(--fast), box-shadow var(--fast); }

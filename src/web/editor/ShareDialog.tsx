@@ -114,6 +114,8 @@ const PublicLink = ({ id }: { readonly id: string }) => {
         client.setQueryData(key, current)
         throw error
       }))
+      // Another setting leaves a password being typed where it is.
+      if (change.password === undefined) return
       setAsking(false)
       setPassword("")
     })
@@ -170,13 +172,13 @@ const PublicLink = ({ id }: { readonly id: string }) => {
         />
         {asking && (
           <form
-            className="copy-line"
+            className="copy-line hinted"
             onSubmit={(e) => {
               e.preventDefault()
               void save({ password })
             }}
           >
-            <Field label={t("Password of the link")} hidden type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder={t("At least 8 characters")} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Field label={t("Password of the link")} hidden hint={t("Until you press Protect, the link opens without a password.")} type="text" autoComplete="off" autoFocus minLength={8} maxLength={200} required placeholder={t("At least 8 characters")} value={password} onChange={(e) => setPassword(e.target.value)} />
             <Button type="submit" kind="primary" busy={busy}>{t("Protect")}</Button>
           </form>
         )}
