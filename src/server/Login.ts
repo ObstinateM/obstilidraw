@@ -43,6 +43,10 @@ export class Login extends Context.Service<Login, {
       const identity = yield* Identity
       const invites = yield* Invites
       const settings = yield* Settings
+      if (oidc === null) {
+        const none = Effect.fail(new LoginRefused({ reason: "provider" }))
+        return Login.of({ start: () => none, finish: () => none })
+      }
 
       const client: oauth.Client = { client_id: oidc.clientId }
       const redirectUri = `${publicUrl}/auth/callback`
@@ -135,8 +139,8 @@ export class Login extends Context.Service<Login, {
 
         // Two people signing in at the same moment on a new instance must not both be the first.
         yield* sql`LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`
-        const found = yield* sql<{ id: string; subject: string | null; disabled: boolean; role: Role; roleFromGroup: boolean; otherAdmins: number }>`
-          SELECT id, subject, disabled, role, role_from_group,
+        const found = yield* sql<{ id: string; subject: string | null; disabled: boolean; role: Role; roleFromGroup: boolean; hasPassword: boolean; otherAdmins: number }>`
+          SELECT id, subject, disabled, role, role_from_group, password_hash IS NOT NULL AS has_password,
             (SELECT count(*)::int FROM users o WHERE o.role = 'admin' AND NOT o.disabled AND o.id <> users.id) AS other_admins
           FROM users WHERE subject = ${claims.sub} OR lower(email) = ${email}
           ORDER BY (subject = ${claims.sub}) DESC NULLS LAST LIMIT 1`
@@ -145,8 +149,10 @@ export class Login extends Context.Service<Login, {
           if (known.disabled) return yield* new LoginRefused({ reason: "disabled" })
           // Same address, other subject: trusted only when the provider vouches for the address.
           if (known.subject !== claims.sub && !verified) return yield* new LoginRefused({ reason: "taken" })
-          // Somebody else held this account until now: what they opened with it closes.
-          if (known.subject !== null && known.subject !== claims.sub) {
+          // Somebody else may have held this account until now, and nobody checked the address of an
+          // account with a password: what they opened with it closes, and only the provider opens it again.
+          if (known.subject !== claims.sub && (known.subject !== null || known.hasPassword)) {
+            yield* sql`UPDATE users SET password_hash = NULL, reset_hash = NULL WHERE id = ${known.id}`
             yield* sql`DELETE FROM sessions WHERE user_id = ${known.id}`
             yield* sql`DELETE FROM api_keys WHERE user_id = ${known.id}`
           }

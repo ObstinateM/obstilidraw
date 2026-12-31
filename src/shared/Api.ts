@@ -188,6 +188,11 @@ const people = HttpApiGroup.make("people").add(
     success: NoContent,
     error: Failures
   }),
+  HttpApiEndpoint.post("resetPassword", "/users/:id/password", {
+    params: id,
+    success: Schema.Struct({ url: Schema.String, expiresAt: Schema.DateFromString }),
+    error: Failures
+  }),
   HttpApiEndpoint.get("invites", "/invites", { success: Schema.Array(D.Invite), error: Failures }),
   HttpApiEndpoint.post("createInvite", "/invites", {
     payload: Schema.Struct({ email: Schema.String, role: D.Role, collectionId: Schema.optional(D.Id) }),
@@ -200,6 +205,7 @@ const people = HttpApiGroup.make("people").add(
     params: { token: Schema.String },
     success: Schema.Struct({
       from: Schema.String,
+      email: Schema.String,
       target: Schema.NullOr(Schema.String),
       drawings: Schema.Finite,
       role: D.Role,
@@ -320,7 +326,7 @@ const instance = HttpApiGroup.make("instance").add(
       every: D.BackupEvery,
       keep: Schema.Finite,
       storage: Schema.String,
-      issuer: Schema.String,
+      issuer: Schema.NullOr(Schema.String),
       lastError: Schema.NullOr(Schema.String)
     }),
     error: Failures

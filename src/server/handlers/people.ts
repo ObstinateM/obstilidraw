@@ -6,12 +6,14 @@ import type { Person, User } from "../../shared/Domain.ts"
 import { DbLayer } from "../Db.ts"
 import { requireAdmin, requireUser } from "../Identity.ts"
 import { Invites } from "../Invites.ts"
+import { Passwords } from "../Passwords.ts"
 import { Rooms } from "../Rooms.ts"
 
 export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(function*(handlers) {
   const sql = yield* PgClient.PgClient
   const invites = yield* Invites
   const rooms = yield* Rooms
+  const passwords = yield* Passwords
   return handlers.handleAll({
     list: Effect.fn(function*() {
       yield* requireUser()
@@ -36,6 +38,7 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
       const online = yield* rooms.online
       yield* Effect.forEach(online, ([id, peers]) => peers.some((p) => p.userId === params.id) ? rooms.recheck(id) : Effect.void, { discard: true })
     }, Effect.catchTag("SqlError", Effect.die)),
+    resetPassword: ({ params }) => Effect.andThen(requireAdmin, passwords.resetLink({ id: params.id })),
     invites: () => Effect.andThen(requireAdmin, invites.pending),
     createInvite: Effect.fn(function*({ payload }) {
       const me = yield* requireAdmin
@@ -55,7 +58,7 @@ export const PeopleHandlers = HttpApiBuilder.group(Api, "people", Effect.fn(func
     cancelInvite: ({ params }) => Effect.andThen(requireAdmin, invites.cancel(params.id)),
     showInvite: Effect.fn(function*({ params }) {
       const row = yield* invites.show(params.token)
-      return { from: row.from ?? "Un admin", target: row.target, drawings: row.drawings, role: row.role, expiresAt: row.expiresAt }
+      return { from: row.from ?? "Un admin", email: row.email, target: row.target, drawings: row.drawings, role: row.role, expiresAt: row.expiresAt }
     })
   })
-})).pipe(Layer.provide([DbLayer, Invites.layer, Rooms.layer]))
+})).pipe(Layer.provide([DbLayer, Invites.layer, Passwords.layer, Rooms.layer]))

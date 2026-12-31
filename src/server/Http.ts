@@ -59,9 +59,13 @@ const Guard = HttpRouter.middleware(
         const path = request.url.split("?")[0]!
         if (
           request.method !== "GET" && request.method !== "HEAD" && from !== undefined && from !== origin &&
-          request.headers["authorization"] === undefined && request.headers["cookie"] !== undefined
+          // Signing somebody in from another site needs no cookie.
+          (path.startsWith("/auth/") || (request.headers["authorization"] === undefined && request.headers["cookie"] !== undefined))
         ) {
-          return HttpServerResponse.jsonUnsafe({ _tag: "Forbidden", message: "Origine refusée" }, { status: 403 })
+          return HttpServerResponse.jsonUnsafe({
+            _tag: "Forbidden",
+            message: `Le serveur attend des pages ouvertes depuis ${origin}. Si vous utilisez une autre adresse, indiquez-la dans PUBLIC_URL.`
+          }, { status: 403 })
         }
         // Without a limit, anybody could fill the memory. Imports raise it for themselves.
         const response = yield* Effect.provideService(httpEffect, HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(25))

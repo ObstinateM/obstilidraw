@@ -70,6 +70,7 @@ const routes = root.addChildren([
     validateSearch: (s: Record<string, unknown>) => ({ to: text(s["to"]), refus: text(s["refus"]) }),
     component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "SignInPage")
   }),
+  createRoute({ getParentRoute: () => root, path: "/mot-de-passe/$token", component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "ResetPage") }),
   createRoute({ getParentRoute: () => root, path: "/invitation/$token", component: lazyRouteComponent(() => import("./pages/SignIn.tsx"), "InvitationPage") }),
   createRoute({
     getParentRoute: () => root,

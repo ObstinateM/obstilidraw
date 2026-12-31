@@ -238,9 +238,15 @@ export const Me = Schema.Struct({
     name: Schema.String,
     version: Schema.String,
     url: Schema.String,
-    loginLabel: Schema.String,
+    /** Text of the button of the identity provider. null: there is none. */
+    loginLabel: Schema.NullOr(Schema.String),
+    /** People sign in with an address and a password. */
+    passwords: Schema.Boolean,
+    /** Nobody has an account yet: the first person creates theirs. */
+    setup: Schema.Boolean,
     ai: Schema.Boolean
   }),
-  personalCollectionId: Schema.NullOr(Schema.String)
+  personalCollectionId: Schema.NullOr(Schema.String),
+  hasPassword: Schema.Boolean
 })
 export type Me = typeof Me.Type

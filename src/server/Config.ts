@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Option, type Redacted } from "effect"
+import { Config, Context, Effect, Layer, Option, Redacted } from "effect"
 
 export interface StorageS3 {
   readonly kind: "s3"
@@ -21,6 +21,8 @@ export class AppConfig extends Context.Service<AppConfig, {
   readonly databaseUrl: Redacted.Redacted
   readonly storage: StorageS3 | StorageDisk
   readonly backupsKept: number
+  /** People may have an account here, with a password. Always true without an identity provider. */
+  readonly passwords: boolean
   readonly oidc: {
     readonly issuer: string
     readonly clientId: string
@@ -36,15 +38,17 @@ export class AppConfig extends Context.Service<AppConfig, {
     readonly defaultRole: "edit" | "read"
     /** The addresses of this provider are right even when it does not say so. */
     readonly trustEmail: boolean
-  }
+  } | null
   readonly ai: { readonly provider: "anthropic" | "openai"; readonly model: string; readonly baseUrl: string; readonly key: Redacted.Redacted } | null
 }>()("obstilidraw/AppConfig") {
   static readonly layer = Layer.effect(
     AppConfig,
     Effect.gen(function*() {
-      const text = (name: string, fallback: string) => Config.String(name).pipe(Config.withDefault(fallback))
+      // An empty variable counts as absent: compose files pass them that way.
+      const optional = (name: string) => Config.option(Config.String(name)).pipe(Config.map(Option.filter((v) => v.trim() !== "")))
+      const text = (name: string, fallback: string) => optional(name).pipe(Config.map(Option.getOrElse(() => fallback)))
       const publicUrl = (yield* text("PUBLIC_URL", "http://localhost:3000")).replace(/\/+$/, "")
-      const bucket = yield* Config.option(Config.String("S3_BUCKET"))
+      const bucket = yield* optional("S3_BUCKET")
       const storage: StorageS3 | StorageDisk = Option.isSome(bucket)
         ? {
           kind: "s3",
@@ -55,8 +59,9 @@ export class AppConfig extends Context.Service<AppConfig, {
           secretAccessKey: yield* Config.Redacted("S3_SECRET_ACCESS_KEY")
         }
         : { kind: "disk", path: yield* text("DATA_DIR", "./data") }
-      const aiKey = yield* Config.option(Config.Redacted("AI_API_KEY"))
+      const aiKey = yield* optional("AI_API_KEY").pipe(Config.map(Option.map((key) => Redacted.make(key))))
       const provider = (yield* text("AI_PROVIDER", "anthropic")) === "openai" ? "openai" as const : "anthropic" as const
+      const issuer = yield* optional("OIDC_ISSUER")
       return AppConfig.of({
         port: yield* Config.Port("PORT").pipe(Config.withDefault(3000)),
         publicUrl,
@@ -65,8 +70,9 @@ export class AppConfig extends Context.Service<AppConfig, {
         databaseUrl: yield* Config.Redacted("DATABASE_URL"),
         storage,
         backupsKept: yield* Config.Int("BACKUPS_KEPT").pipe(Config.withDefault(30)),
-        oidc: {
-          issuer: yield* Config.String("OIDC_ISSUER"),
+        passwords: Option.isNone(issuer) || (yield* text("PASSWORD_LOGIN", "false")) === "true",
+        oidc: Option.isNone(issuer) ? null : {
+          issuer: issuer.value,
           clientId: yield* Config.String("OIDC_CLIENT_ID"),
           clientSecret: yield* Config.Redacted("OIDC_CLIENT_SECRET"),
           label: yield* text("OIDC_LABEL", "Continuer avec le SSO"),

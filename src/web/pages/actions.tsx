@@ -4,7 +4,7 @@ import { type ReactNode, useRef, useState } from "react"
 import type { Collection, DrawingSummary, Element } from "../../shared/Domain.ts"
 import { emptyDeck } from "../../shared/Domain.ts"
 import { api, ApiError, raw, run, urlOf } from "../api.ts"
-import { plural } from "../format.ts"
+import { plural, uuid } from "../format.ts"
 import { localDrawing, saveDrawing } from "../offline.ts"
 import { refresh, useMe } from "../queries.ts"
 import { Button, Dialog, useSay } from "../ui.tsx"
@@ -48,7 +48,7 @@ export const useNewDrawing = () => {
     readonly elements?: ReadonlyArray<Element>
   }) => {
     const { in: collection, title = "Sans titre", elements = [] } = input
-    const id = crypto.randomUUID()
+    const id = uuid()
     try {
       await run(api.drawings.create({ payload: { id, title, collectionId: collection.id, elements } }))
     } catch (error) {

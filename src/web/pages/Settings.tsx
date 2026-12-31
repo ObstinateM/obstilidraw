@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
 import type { Backup, BackupEvery } from "../../shared/Domain.ts"
-import { api, run, urlOf } from "../api.ts"
+import { api, raw, run, urlOf } from "../api.ts"
 import { ago, capital, moment, plural, size } from "../format.ts"
 import { useMe } from "../queries.ts"
-import { Ask, Button, Dialog, Loading, Select, useSay } from "../ui.tsx"
+import { Ask, Button, Dialog, Field, Loading, Select, useSay } from "../ui.tsx"
 import { useChange, useImport } from "./actions.tsx"
 import { FileLink, PageHead, Problem } from "./parts.tsx"
 import { SettingsFrame } from "./SettingsFrame.tsx"
@@ -19,8 +19,50 @@ const Line = ({ title, children, action }: { readonly title: string; readonly ch
   </section>
 )
 
+const ChangePassword = ({ onClose }: { readonly onClose: () => void }) => {
+  const say = useSay()
+  const [current, setCurrent] = useState("")
+  const [password, setPassword] = useState("")
+  const save = useChange(
+    () => raw("/auth/change", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ current, password }) }),
+    [],
+    () => {
+      say("Mot de passe changé")
+      onClose()
+    }
+  )
+  return (
+    <Dialog title="Changer mon mot de passe" onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <Field label="Mot de passe actuel" type="password" autoComplete="current-password" required autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <Field
+          label="Nouveau mot de passe"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={10}
+          maxLength={200}
+          hint="10 caractères au moins. Une phrase est plus simple à retenir."
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <div className="dialog-actions">
+          <Button onClick={onClose}>Annuler</Button>
+          <Button type="submit" kind="primary" busy={save.isPending}>Changer</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
 const DataLines = () => {
-  const { user } = useMe()
+  const { hasPassword, user } = useMe()
+  const [changing, setChanging] = useState(false)
   const importing = useImport()
   return (
     <>
@@ -35,6 +77,12 @@ const DataLines = () => {
       <Line title="Tout exporter" action={<FileLink href={urlOf("/export.zip")} icon="dl">Télécharger l'archive</FileLink>}>
         Une archive .zip : un fichier .excalidraw par dessin que vous pouvez ouvrir, avec les images.
       </Line>
+      {hasPassword && (
+        <Line title="Mot de passe" action={<Button icon="lock" onClick={() => setChanging(true)}>Changer</Button>}>
+          Vos autres appareils seront déconnectés.
+        </Line>
+      )}
+      {changing && <ChangePassword onClose={() => setChanging(false)} />}
       {importing.ui}
     </>
   )
@@ -141,9 +189,11 @@ const Instance = () => {
       </Line>
       <DataLines />
       <Line title="Connexion">
-        OpenID Connect, fournisseur {hostOf(s.issuer)}. Se règle au démarrage du serveur avec <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>{" "}
-        et <code>OIDC_CLIENT_SECRET</code>. Pour que les groupes donnent les rôles : <code>OIDC_ADMIN_GROUP</code>, <code>OIDC_EDITOR_GROUP</code>,{" "}
-        <code>OIDC_READER_GROUP</code>.
+        {s.issuer === null
+          ? <>Adresse e-mail et mot de passe, gérés ici. Pour passer par votre propre fournisseur OpenID Connect (authentik, Keycloak...), renseignez{" "}</>
+          : <>OpenID Connect, fournisseur {hostOf(s.issuer)}. Se règle au démarrage du serveur avec{" "}</>}
+        <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code> et <code>OIDC_CLIENT_SECRET</code>. Pour que les groupes donnent les rôles :{" "}
+        <code>OIDC_ADMIN_GROUP</code>, <code>OIDC_EDITOR_GROUP</code>, <code>OIDC_READER_GROUP</code>.
       </Line>
       <Line title="Stockage des images" action={<Button busy={test.isPending} onClick={() => test.mutate()}>Tester</Button>}>
         {s.storage}. Se règle au démarrage du serveur avec <code>DATA_DIR</code> pour un dossier, ou <code>S3_BUCKET</code> et{" "}

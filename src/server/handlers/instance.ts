@@ -24,7 +24,7 @@ const Group = HttpApiBuilder.group(Api, "instance", Effect.fn(function*(handlers
         every: yield* settings.get("backupEvery", "daily"),
         keep: config.backupsKept,
         storage: storage.label,
-        issuer: config.oidc.issuer,
+        issuer: config.oidc?.issuer ?? null,
         lastError: found._tag === "Failure" ? found.failure.message : yield* settings.get("backupError", null)
       }
     }),

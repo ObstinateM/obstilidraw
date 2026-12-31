@@ -251,10 +251,10 @@ export class Backups extends Context.Service<Backups, {
           ORDER BY id = ${me["id"]} DESC, subject IS NOT DISTINCT FROM ${me["subject"]} DESC LIMIT 1`
         const id = rows[0]?.id ?? String(me["id"])
         if (rows[0] === undefined) {
-          yield* sql`INSERT INTO users (id, subject, email, name, color, role)
-            VALUES (${id}, ${me["subject"]}, ${me["email"]}, ${me["name"]}, ${me["color"]}, 'admin')`
+          yield* sql`INSERT INTO users (id, subject, email, name, color, role, password_hash)
+            VALUES (${id}, ${me["subject"]}, ${me["email"]}, ${me["name"]}, ${me["color"]}, 'admin', ${me["passwordHash"]})`
         } else {
-          yield* sql`UPDATE users SET role = 'admin', disabled = false,
+          yield* sql`UPDATE users SET role = 'admin', disabled = false, password_hash = coalesce(${me["passwordHash"]}, password_hash),
             subject = CASE WHEN EXISTS (SELECT 1 FROM users o WHERE o.subject = ${me["subject"]} AND o.id <> ${id}) THEN subject
               ELSE coalesce(${me["subject"]}, subject) END WHERE id = ${id}`
         }
@@ -280,7 +280,7 @@ export class Backups extends Context.Service<Backups, {
 
         yield* rooms.dropAll
         yield* sql.withTransaction(Effect.gen(function*() {
-          const me = yield* sql<Record<string, unknown>>`SELECT id, subject, email, name, color FROM users WHERE id = ${admin.id}`
+          const me = yield* sql<Record<string, unknown>>`SELECT id, subject, email, name, color, password_hash FROM users WHERE id = ${admin.id}`
           const sessions = yield* sql<{ tokenHash: string; expiresAt: string }>`
             SELECT token_hash, expires_at::text AS expires_at FROM sessions WHERE user_id = ${admin.id}`
           const all = yield* tables

@@ -8,11 +8,12 @@ import { alive, boxOf, colorFor } from "../shared/elements.ts"
 import { ClientMessageJson, type ServerMessage, ServerMessageJson } from "../shared/Protocol.ts"
 import { Access } from "./Access.ts"
 import { AppConfig } from "./Config.ts"
-import { checkPassword } from "./Crypto.ts"
+import { attempts, checkPassword } from "./Crypto.ts"
 import { DbLayer } from "./Db.ts"
 import { Drawings } from "./Drawings.ts"
 import { Identity, linkCookie, SESSION_COOKIE, SESSION_DAYS } from "./Identity.ts"
 import { localPath, Login } from "./Login.ts"
+import { Passwords } from "./Passwords.ts"
 import { Render } from "./Render.ts"
 import { Rooms } from "./Rooms.ts"
 
@@ -192,20 +193,59 @@ export const sceneFile = (
 
 const LOGIN_COOKIE = "obstilidraw_login"
 
+const Typed = Schema.String.check(Schema.isMaxLength(200))
+const NewPassword = Schema.String.check(Schema.isMinLength(10), Schema.isMaxLength(200))
+const PersonName = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100))
+const Email = Schema.Trim.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/), Schema.isMaxLength(200))
+
 const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
   const login = yield* Login
   const identity = yield* Identity
   const sql = yield* PgClient.PgClient
-  const { publicUrl } = yield* AppConfig
+  const passwords = yield* Passwords
+  const { oidc, publicUrl } = yield* AppConfig
   const secure = publicUrl.startsWith("https://")
   const cookie = { httpOnly: true, secure, sameSite: "lax" as const, path: "/" }
-  const attempts = new Map<string, { readonly count: number; readonly since: number }>()
+  const tries = attempts(20)
   const refused = (reason: string) =>
     HttpServerResponse.redirect(`/connexion?refus=${reason}`).pipe(HttpServerResponse.expireCookieUnsafe(LOGIN_COOKIE, { path: "/" }))
 
+  /** A form about passwords: it answers with the page to go to, and a session. */
+  const form = <S extends Schema.Top & { readonly DecodingServices: never }, R>(
+    path: `/auth/${string}`,
+    schema: S,
+    open: (input: S["Type"]) => Effect.Effect<{ readonly session: string; readonly to: string }, Failure, R>
+  ) =>
+    HttpRouter.route("POST", path, Effect.gen(function*() {
+      const input = yield* HttpServerRequest.schemaBodyJson(schema).pipe(
+        Effect.mapError(() => new Invalid({ message: "Vérifiez les champs : une adresse e-mail valide, et un mot de passe de 10 caractères au moins" }))
+      )
+      const { session, to } = yield* open(input)
+      return HttpServerResponse.jsonUnsafe({ to }).pipe(
+        HttpServerResponse.setCookieUnsafe(SESSION_COOKIE, session, { ...cookie, maxAge: `${SESSION_DAYS} days` })
+      )
+    }).pipe(
+      Effect.catch((e) => Effect.succeed(HttpServerResponse.jsonUnsafe({ _tag: e._tag, message: e.message }, { status: STATUS[e._tag] })))
+    ))
+
   return [
+    form("/auth/setup", Schema.Struct({ name: PersonName, email: Email, password: NewPassword }), passwords.setup),
+    form("/auth/join", Schema.Struct({ invite: Schema.String, name: PersonName, password: NewPassword }), passwords.join),
+    form("/auth/password", Schema.Struct({ email: Email, password: Typed, invite: Schema.NullOr(Schema.String) }), passwords.signIn),
+    form("/auth/reset", Schema.Struct({ token: Schema.String, password: NewPassword }), passwords.reset),
+    form("/auth/change", Schema.Struct({ current: Typed, password: NewPassword }), Effect.fnUntraced(function*(input) {
+      const caller = yield* identity.identify(yield* HttpServerRequest.HttpServerRequest)
+      if (caller.user === null || caller.key !== null) return yield* new Forbidden({ message: "Connectez-vous pour continuer" })
+      return yield* passwords.change(caller.user.id, input)
+    })),
     HttpRouter.route("GET", "/auth/login", Effect.gen(function*() {
       const q = yield* query
+      if (oidc === null) {
+        const invite = q.get("invite")
+        return HttpServerResponse.redirect(
+          invite === null ? `/connexion?to=${encodeURIComponent(localPath(q.get("to")))}` : `/invitation/${encodeURIComponent(invite)}`
+        )
+      }
       const { pending, url } = yield* login.start(localPath(q.get("to")), q.get("invite"))
       return HttpServerResponse.redirect(url).pipe(
         HttpServerResponse.setCookieUnsafe(LOGIN_COOKIE, pending, { ...cookie, maxAge: "10 minutes" })
@@ -238,13 +278,9 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
         SELECT id, password_hash FROM share_links WHERE token = ${token} AND (expires_at IS NULL OR expires_at > now())`.pipe(Effect.orDie)
       const link = rows[0]
       if (link === undefined || link.passwordHash === null) return answer(404, "Ce lien a expiré ou a été révoqué")
-      // Nothing may wait between reading the count and writing it, or a thousand guesses at once would all pass.
-      const tries = attempts.get(token)
-      const fresh = tries !== undefined && now - tries.since < 5 * 60 * 1000 ? tries : { count: 0, since: now }
-      if (fresh.count >= 20) return answer(429, "Trop d'essais. Attendez cinq minutes.")
-      attempts.set(token, { count: fresh.count + 1, since: fresh.since })
+      if (!tries.take(token, now)) return answer(429, "Trop d'essais. Attendez cinq minutes.")
       if (!(yield* checkPassword(password, link.passwordHash))) return answer(422, "Ce n'est pas le bon mot de passe")
-      attempts.delete(token)
+      tries.forget(token)
       return HttpServerResponse.empty().pipe(
         HttpServerResponse.setCookieUnsafe(linkCookie(link.id), identity.unlockValue(link.id, link.passwordHash), { ...cookie, maxAge: "7 days" })
       )
@@ -252,7 +288,7 @@ const LoginRoutes = HttpRouter.addAll(Effect.gen(function*() {
       Effect.catch(() => Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Mot de passe illisible" }, { status: 422 })))
     ))
   ]
-})).pipe(Layer.provide([Login.layer, Identity.layer, DbLayer]))
+})).pipe(Layer.provide([Login.layer, Passwords.layer, Identity.layer, DbLayer]))
 
 const encodeMessage = Schema.encodeEffect(ServerMessageJson)
 const decodeMessage = Schema.decodeEffect(ClientMessageJson)
@@ -269,7 +305,7 @@ const LiveRoute = HttpRouter.addAll(Effect.gen(function*() {
     HttpRouter.route("GET", "/api/v1/drawings/:id/live", guarded(Effect.gen(function*() {
       const request = yield* HttpServerRequest.HttpServerRequest
       const from = request.headers["origin"]
-      if (from !== undefined && from !== origin) return yield* new Forbidden({ message: "Origine refusée" })
+      if (from !== undefined && from !== origin) return yield* new Forbidden({ message: `Le serveur attend des pages ouvertes depuis ${origin}` })
       const id = yield* drawingId
       const { user } = yield* CurrentCaller
       const granted = yield* access.drawing(id, "read").pipe(Effect.option)

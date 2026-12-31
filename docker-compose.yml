@@ -1,28 +1,31 @@
-# Obstilidraw on your own machine, to try it: docker compose up, then http://localhost:3000
-# Sign in with admin@example.com and "password". Before opening it to anybody, replace
-# Dex with your own identity provider and every password below.
+# Obstilidraw with its database: docker compose up -d, then http://localhost:3000
+# The first person who opens it creates the admin account.
+#
+# To change a setting, write it in a .env file next to this one, for example:
+#   PUBLIC_URL=http://192.168.1.10:3000
+# PUBLIC_URL must be the address people type. Every setting is listed in the README:
+# https://github.com/ObstinateM/obstilidraw#settings
 services:
   obstilidraw:
     image: ghcr.io/obstinatem/obstilidraw/app:latest
-    build: .
     restart: unless-stopped
     ports:
-      - "3000:3000"
-      # The sign-in page of Dex, which shares the network of this container.
-      - "5556:5556"
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      PUBLIC_URL: http://localhost:3000
+      PORT: 3000
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${PORT:-3000}}
       DATABASE_URL: postgres://obstilidraw:obstilidraw@postgres:5432/obstilidraw
-      OIDC_ISSUER: http://localhost:5556/dex
-      OIDC_CLIENT_ID: obstilidraw
-      OIDC_CLIENT_SECRET: obstilidraw-demo-secret
-      OIDC_LABEL: Se connecter avec Dex
     volumes:
+      # Images and backups. A folder of yours works too: ./data:/data, owned by user 1000.
       - obstilidraw:/data
     depends_on:
       postgres:
         condition: service_healthy
 
+  # Only Obstilidraw can reach it: no port is open.
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -35,14 +38,6 @@ services:
       test: ["CMD-SHELL", "pg_isready -U obstilidraw"]
       interval: 5s
       retries: 10
-
-  dex:
-    image: ghcr.io/dexidp/dex:v2.45.1
-    restart: unless-stopped
-    network_mode: service:obstilidraw
-    command: ["dex", "serve", "/etc/dex/demo.yaml"]
-    volumes:
-      - ./docker/dex.yaml:/etc/dex/demo.yaml:ro
 
 volumes:
   obstilidraw:

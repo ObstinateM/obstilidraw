@@ -49,7 +49,7 @@ export const useMe = () => {
   const { data } = useQuery(me)
   const user = data?.user
   if (data === undefined || user == null) throw new Error("Nobody is signed in")
-  return { user, instance: data.instance, personalCollectionId: data.personalCollectionId }
+  return { user, instance: data.instance, personalCollectionId: data.personalCollectionId, hasPassword: data.hasPassword }
 }
 
 const online = (f: () => void) => {

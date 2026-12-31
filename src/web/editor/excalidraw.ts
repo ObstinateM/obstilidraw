@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import type { Element } from "../../shared/Domain.ts"
 import { bounds, fileIds } from "../../shared/elements.ts"
 import { raw, urlOf } from "../api.ts"
+import { uuid } from "../format.ts"
 import { keptFiles } from "../offline.ts"
 
 export type { ExcalidrawImperativeAPI }
@@ -80,7 +81,7 @@ export const centre = (api: ExcalidrawImperativeAPI) => {
   return { x: s.width / 2 / s.zoom.value - s.scrollX, y: s.height / 2 / s.zoom.value - s.scrollY }
 }
 
-const freshId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 21)
+const freshId = () => uuid().replaceAll("-", "").slice(0, 21)
 const nonce = () => Math.floor(Math.random() * 2 ** 31)
 
 /** A copy with new identities, whose inner links (labels, arrows, groups, frames) point to the copy. */

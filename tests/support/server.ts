@@ -151,16 +151,14 @@ export const startServer = async (settings: Record<string, string> = {}, fixedPo
   const [port, oidcPort] = [fixedPort ?? await freePort(), await freePort()]
   const oidc = startOidc(oidcPort)
   const base = `http://localhost:${port}`
+  const env: Record<string, string> = {
+    PATH: process.env["PATH"] ?? "", PORT: String(port), PUBLIC_URL: base, DATABASE_URL: database.href, DATA_DIR: data,
+    OIDC_ISSUER: `http://localhost:${oidcPort}`, OIDC_CLIENT_ID: "obstilidraw", OIDC_CLIENT_SECRET: "obstilidraw", OIDC_ADMIN_GROUP: "admins", ...settings
+  }
   let child: ChildProcess
   let output = ""
   const start = async () => {
-    child = spawn("node", ["src/server/main.ts"], {
-      env: {
-        PATH: process.env["PATH"], PORT: String(port), PUBLIC_URL: base, DATABASE_URL: database.href, DATA_DIR: data,
-        OIDC_ISSUER: `http://localhost:${oidcPort}`, OIDC_CLIENT_ID: "obstilidraw", OIDC_CLIENT_SECRET: "obstilidraw", OIDC_ADMIN_GROUP: "admins", ...settings
-      },
-      stdio: ["ignore", "pipe", "pipe"]
-    })
+    child = spawn("node", ["src/server/main.ts"], { env, stdio: ["ignore", "pipe", "pipe"] })
     child.stdout!.on("data", (d) => (output += d))
     child.stderr!.on("data", (d) => (output += d))
     for (let i = 0; i < 150; i++) {
@@ -177,6 +175,7 @@ export const startServer = async (settings: Record<string, string> = {}, fixedPo
   await start()
   return {
     base,
+    env,
     output: () => output,
     browser: (headers?: Record<string, string>) => new Browser(base, headers),
     sql: (text: string) => statement(text, database.href),

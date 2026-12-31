@@ -28,7 +28,8 @@ const Config = Layer.effect(AppConfig, Effect.gen(function*() {
   return AppConfig.of({
     port: 0, publicUrl: "http://localhost:3000", name: "Test", version: "9.9.9", databaseUrl: Redacted.make(url.href),
     storage: { kind: "disk", path }, backupsKept: 3, ai: null,
-    oidc: {
+    passwords: false,
+  oidc: {
       issuer: "http://127.0.0.1:1/", clientId: "obstilidraw", clientSecret: Redacted.make("x"), label: "SSO", scopes: "openid", groupsClaim: "groups",
       adminGroup: "", editorGroup: "", readerGroup: "", open: false, defaultRole: "edit", trustEmail: false
     }

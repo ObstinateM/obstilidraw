@@ -346,5 +346,17 @@ export const Ask = ({ title, text, field, initial = "", action, danger = false, 
 }
 
 export const copyText = async (text: string) => {
-  await navigator.clipboard.writeText(text)
+  // Browsers only give this to HTTPS pages and to localhost. At home, many people type an address like http://192.168.1.10.
+  if (navigator.clipboard !== undefined) return navigator.clipboard.writeText(text)
+  const area = document.createElement("textarea")
+  area.value = text
+  area.style.position = "fixed"
+  area.style.opacity = "0"
+  // Behind an open dialog, nothing can be selected.
+  const place = document.querySelector("dialog[open]") ?? document.body
+  place.append(area)
+  area.select()
+  const copied = document.execCommand("copy")
+  area.remove()
+  if (!copied) throw new Error("The browser refused to copy")
 }

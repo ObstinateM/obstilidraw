@@ -180,6 +180,10 @@ const migrations = PgMigrator.fromRecord({
       created_at timestamptz NOT NULL DEFAULT now(),
       last_used_at timestamptz
     )`
+  }),
+  "0002_passwords": Effect.gen(function*() {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`ALTER TABLE users ADD COLUMN password_hash text, ADD COLUMN reset_hash text UNIQUE, ADD COLUMN reset_expires_at timestamptz`
   })
 })
 

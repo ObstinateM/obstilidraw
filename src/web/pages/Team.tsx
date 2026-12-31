@@ -24,6 +24,16 @@ const InviteLink = ({ invite, onClose }: { readonly invite: Invite; readonly onC
   </Dialog>
 )
 
+const ResetLink = ({ name, onClose, url }: { readonly name: string; readonly onClose: () => void; readonly url: string }) => (
+  <Dialog title={`Nouveau mot de passe pour ${name}`} onClose={onClose} width={520}>
+    <div className="dialog-body">
+      <p>Transmettez ce lien vous-même : il permet de choisir un nouveau mot de passe pendant 24 heures, une seule fois. L'ancien marche encore d'ici là.</p>
+      <CopyField label="Lien" value={url} done="Lien copié" />
+      <div className="dialog-actions"><Button onClick={onClose}>Fermer</Button></div>
+    </div>
+  </Dialog>
+)
+
 const NewInvite = ({ onClose, onMade }: { readonly onClose: () => void; readonly onMade: (invite: Invite) => void }) => {
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<Role>("edit")
@@ -103,8 +113,14 @@ const Roles = () => (
 )
 
 const People = () => {
-  const { user: me } = useMe()
+  const { instance, user: me } = useMe()
   const say = useSay()
+  const [link, setLink] = useState<{ readonly name: string; readonly url: string } | null>(null)
+  const reset = useChange(
+    ({ id }: { readonly id: string; readonly name: string }) => run(api.people.resetPassword({ params: { id } })),
+    [],
+    ({ url }, { name }) => setLink({ name, url })
+  )
   const all = useQuery({ queryKey: ["users"], queryFn: () => run(api.people.users()) })
   const change = useChange(
     ({ id, ...payload }: { readonly id: string; readonly name: string; readonly role?: Role; readonly disabled?: boolean }) =>
@@ -115,6 +131,8 @@ const People = () => {
   )
   if (all.data === undefined) return all.isError ? <Problem error={all.error} retry={all.refetch} /> : <Loading />
   return (
+    <>
+    {link !== null && <ResetLink {...link} onClose={() => setLink(null)} />}
     <Table
       label="Personnes de l'équipe"
       columns={[["Personne", 34], ["Rôle", 18], ["Collections", 26], ["Dernière visite", 16], ["", 6]]}
@@ -145,6 +163,9 @@ const People = () => {
               key="menu"
               label={`Actions sur le compte de ${u.name}`}
               items={[
+                ...(instance.passwords && !u.disabled
+                  ? [{ label: "Nouveau mot de passe", icon: "link" as const, onPick: () => reset.mutate({ id: u.id, name: u.name }) }]
+                  : []),
                 u.disabled
                   ? { label: "Réactiver le compte", icon: "check", onPick: () => change.mutate({ id: u.id, name: u.name, disabled: false }) }
                   : { label: "Désactiver le compte", icon: "lock", danger: true, onPick: () => change.mutate({ id: u.id, name: u.name, disabled: true }) }
@@ -154,6 +175,7 @@ const People = () => {
         ]
       }))}
     />
+    </>
   )
 }
 
