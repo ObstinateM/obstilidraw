@@ -37,9 +37,9 @@
 .slides button[aria-current="true"] .slides-thumb { border: 3px solid var(--primary); }
 
 /* Live, always dark like a room with the lights down */
-.live { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
-.live > .empty { margin: auto; }
-.live > .empty .row { justify-content: center; }
+.room { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
+.room > .empty { margin: auto; }
+.room > .empty .row { justify-content: center; }
 .speaker { flex: 1; display: flex; flex-direction: column; }
 .speaker > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3) var(--s6); border-bottom: 1px solid var(--line); }
 .speaker > header h1 { margin-right: auto; min-width: 0; font-size: var(--text-5); }

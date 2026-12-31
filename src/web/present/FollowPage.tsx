@@ -23,7 +23,7 @@ export const FollowPage = () => {
 
 /** `exit` leads back to the drawing. */
 export const Follow = ({ exit, guestName, id }: { readonly id: string; readonly guestName: string | null; readonly exit: ReactNode }) => (
-  <div className="live" data-theme="dark">
+  <div className="room" data-theme="dark">
     <Open key={id} id={id} guestName={guestName}>
       {(opened) => <Audience {...opened} guestName={guestName} exit={exit} />}
     </Open>

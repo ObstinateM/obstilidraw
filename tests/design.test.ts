@@ -25,6 +25,16 @@ describe("the design system", () => {
   it("moves at the speeds of the tokens", () => {
     assert.deepStrictEqual(offenders((t) => /^transition[a-z-]*:/.test(t) && /[\d.]+m?s\b/.test(t) && !/!important|60ms linear/.test(t)), [])
   })
+  it("gives a name to one thing only", () => {
+    // The styles of a page stay once it has been opened: a page called `.live` also changed every `.avatar.live`.
+    const selectors = every.filter((d) => !d.text.includes(";") && !/^[\w-]+:\s/.test(d.text))
+      .flatMap((d) => d.text.split(",").map((one) => ({ file: d.file, one: one.trim() })))
+    const alone = selectors.flatMap(({ file, one }) => /^\.([\w-]+)$/.exec(one)?.slice(1).map((name) => ({ file, name })) ?? [])
+    const states = selectors.flatMap(({ file, one }) =>
+      Array.from(one.matchAll(/\.[\w-]+((?:\.[\w-]+)+)/g), (m) => m[1]!.slice(1).split(".")).flat().map((name) => ({ file, name })))
+    const clashes = alone.filter((a) => a.file !== "design/components.css" && states.some((s) => s.name === a.name && s.file !== a.file))
+    assert.deepStrictEqual(clashes, [])
+  })
   it("defines every token that the interface uses", () => {
     const known = new Set(Array.from(tokens.matchAll(/(--[\w-]+):/g), (m) => m[1]))
     // Set by a component on its own element.

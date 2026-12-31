@@ -19,7 +19,7 @@ const route = getRouteApi("/signed-in/d/$id/live")
 export const SpeakerPage = () => {
   const { id } = route.useParams()
   return (
-    <div className="live" data-theme="dark">
+    <div className="room" data-theme="dark">
       <Open key={id} id={id}>
         {({ drawing, session }) =>
           allows(drawing.access, "edit")

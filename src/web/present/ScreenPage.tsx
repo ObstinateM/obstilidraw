@@ -16,7 +16,7 @@ const route = getRouteApi("/signed-in/d/$id/screen")
 /** The slide and nothing else, to share in a video call or to put on a projector. */
 export const ScreenPage = () => {
   const { id } = route.useParams()
-  return <div className="live" data-theme="dark"><Open key={id} id={id}>{(opened) => <Screen {...opened} />}</Open></div>
+  return <div className="room" data-theme="dark"><Open key={id} id={id}>{(opened) => <Screen {...opened} />}</Open></div>
 }
 
 const IDLE = 2_000

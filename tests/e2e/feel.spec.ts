@@ -94,3 +94,17 @@ test("on a phone, nothing of the canvas shows over an open panel", async ({ brow
     Array.from({ length: 38 }, (_, i) => document.elementFromPoint(34, 20 + i * 20)).every((e) => e?.closest(".panel") !== null))
   expect(covered).toBe(true)
 })
+
+test("a presentation leaves nothing of its look on the other pages", async ({ browser }) => {
+  const alice = await as(browser, "Alice Martin")
+  const id = await drawing(alice, "Coulisses", [box(0, 0, { type: "frame", name: "Une", width: 800, height: 450 })])
+  await alice.goto("/accounts")
+  const face = alice.getByRole("row").filter({ hasText: "alice@example.com" }).locator(".avatar.live")
+  await expect(face).toBeVisible()
+  // Without loading the page again: the styles of the presentation stay.
+  await alice.evaluate((to) => history.pushState({}, "", to), `/d/${id}/live`)
+  await expect(alice.getByRole("button", { name: "Terminer" })).toBeVisible()
+  await alice.goBack()
+  await expect(face).toBeVisible()
+  expect((await face.boundingBox())!.height).toBe(34)
+})
